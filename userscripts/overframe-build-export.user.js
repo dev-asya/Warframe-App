@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Overframe Build Export
 // @namespace    https://github.com/dev-asya/Warframe-App
-// @version      1.0.0
-// @description  Adds an "Export build" button to Overframe build pages that copies the build's mods and arcanes, one per line.
+// @version      1.1.0
+// @description  Adds an "Export build" button to Overframe build pages that copies the build's mods and arcanes with their ranks.
 // @match        https://overframe.gg/*
 // @match        https://www.overframe.gg/*
 // @grant        GM_setClipboard
@@ -257,8 +257,8 @@
   const buildId = () => location.pathname.match(/^\/build\/(\d+)(?:\/|$)/)?.[1] ?? null;
 
   // The class names end in letters that change with each release of the site.
-  const CARD = '[class*="Mod_container__"], [class*="Mod_mod__"]';
-  const CARD_NAME = '[class*="Mod_name__"]';
+  const CARD = '[class*="Mod_container__"], [class*="ArcaneMod_arcaneMod__"]';
+  const CARD_NAME = '[class*="Mod_name__"]'; // ArcaneMod_name__ too
   // Places that name mods without the build using them.
   const PROSE =
     'nav, header, footer, script, style, noscript, [class*="guide" i], [class*="description" i], [class*="comment" i], [class*="markdown" i]';
@@ -283,42 +283,100 @@
     return block != null && key(block.textContent) !== key(el.textContent);
   }
 
-  /** The names on the page that belong to the build. `sure` is false when no mod cards were found
-   *  and every name on the page had to be taken instead. */
-  function findNames() {
+  /** The mods and arcanes on the page that belong to the build, as { name, rank }; the rank is null
+   *  where it is not certain. `sure` is false when no mod cards were found and every name on the
+   *  page had to be taken instead. */
+  function findUpgrades(slots) {
     const found = new Map();
-    const add = (name) => name && !found.has(key(name)) && found.set(key(name), name);
+    const add = (name, rank = null) => name && !found.has(key(name)) && found.set(key(name), { name, rank });
     for (const el of document.querySelectorAll(CARD_NAME)) {
+      const card = el.closest(CARD);
+      // Only what is around the card counts: inside it, the name sits in "Mod_description__".
+      if (!card || card.closest(PROSE)) continue;
       const text = plain(el.textContent);
-      if (el.closest(CARD) && !el.closest(PROSE)) add(mods.get(key(text)) ?? arcanes.get(key(text)) ?? text);
+      const rank = card.querySelector("[data-rank]")?.dataset.rank;
+      add(mods.get(key(text)) ?? arcanes.get(key(text)) ?? text, /^\d+$/.test(rank ?? "") ? Number(rank) : null);
     }
-    // Arcanes, and the mods too if the cards are no longer built the way they were.
-    const cards = found.size > 0;
-    for (const el of document.body.querySelectorAll("*")) {
-      if (el === host || el.closest(PROSE)) continue;
-      const texts = ["alt", "title", "aria-label"].map((a) => el.getAttribute(a));
-      if (!el.childElementCount && !inSentence(el)) texts.push(el.textContent);
-      for (const t of texts) {
-        if (!t || t.length > 80) continue;
-        add(arcanes.get(key(t)) ?? (cards ? undefined : mods.get(key(t))));
+    const sure = found.size > 0;
+    if (![...found.keys()].some((k) => arcanes.has(k))) {
+      for (const el of document.body.querySelectorAll("*")) {
+        if (el === host || el.closest(PROSE)) continue;
+        const texts = ["alt", "title", "aria-label"].map((a) => el.getAttribute(a));
+        if (!el.childElementCount && !inSentence(el)) texts.push(el.textContent);
+        for (const t of texts) {
+          if (!t || t.length > 80) continue;
+          add(arcanes.get(key(t)) ?? (sure ? undefined : mods.get(key(t))));
+        }
       }
     }
-    return { names: [...found.values()], sure: cards };
+    const upgrades = [...found.values()];
+    if (slots) checkRanks(upgrades, slots);
+    return { upgrades, sure };
+  }
+
+  /** The page's data gives a rank for every slot, but not which name is in it. So a rank read off a
+   *  card has to be among them, and what has none on its card gets one only when the slots left over
+   *  all agree. */
+  function checkRanks(upgrades, slots) {
+    const left = [...new Map(slots.map((s) => [s.mod, s.rank])).values()];
+    for (const u of upgrades) {
+      if (u.rank === null) continue;
+      const at = left.indexOf(u.rank);
+      if (at < 0) {
+        for (const x of upgrades) x.rank = null;
+        return;
+      }
+      left.splice(at, 1);
+    }
+    const unranked = upgrades.filter((u) => u.rank === null);
+    if (left.length === unranked.length && new Set(left).size === 1 && Number.isInteger(left[0])) {
+      for (const u of unranked) u.rank = left[0];
+    }
+  }
+
+  /** The start of an element as it is written on the page, without pictures stored inside it. */
+  const html = (el, max) => el.outerHTML.replace(/data:[^"')\s]+/g, "data:").slice(0, max);
+
+  /** The page's data on the build apart from its texts, its author and what is reported elsewhere. */
+  function buildData() {
+    try {
+      const props = JSON.parse(document.getElementById("__NEXT_DATA__").textContent).props.pageProps;
+      const skip = /author|user|owner|creator|guide|description|comment|title|session|token|mail|^slots$/i;
+      const short = (o) =>
+        Object.entries(o ?? {})
+          .filter(([k]) => !skip.test(k))
+          .map(([k, v]) => `${k}=${(JSON.stringify(v) ?? "").slice(0, k === "buildstring" ? 3000 : 500)}`)
+          .join("\n  ");
+      const { data, ...rest } = props;
+      return `Page data: ${Object.keys(rest).join(", ")}\nBuild data:\n  ${short(data)}`;
+    } catch {
+      return "Build data: not known";
+    }
+  }
+
+  /** The outermost elements for archon shards and abilities, which the script cannot read yet. */
+  function unread() {
+    const all = [...document.querySelectorAll('[class*="abilit" i], [class*="shard" i], [class*="archon" i], [class*="helminth" i], img[src*="shard" i], img[src*="ArchonCrystal" i]')];
+    const outer = all.filter((e) => !e.closest("nav, header, footer") && !e.closest(CARD) && !all.some((o) => o !== e && o.contains(e)));
+    return outer.slice(0, 8).map((e) => `Part: ${html(e, 5000)}`).join("\n") || "Parts: none";
   }
 
   /** What to send when the script does not work: how the page is laid out, not who is viewing it. */
-  function report(names, slots) {
+  function report(upgrades, slots) {
     const classes = new Set();
     for (const el of document.querySelectorAll('[class*="mod" i], [class*="arcane" i], [class*="slot" i]')) {
       if (!el.closest("nav, header, footer")) for (const c of el.classList) classes.add(c);
     }
-    const card = document.querySelector(CARD);
+    const cards = ['[class*="Mod_container__"]', '[class*="ArcaneMod_arcaneMod__"]'].map((c) => document.querySelector(c));
     return [
-      `Overframe Build Export 1.0.0, build ${buildId()}`,
-      `Names found: ${names.join(", ") || "none"}`,
+      `Overframe Build Export 1.1.0, build ${buildId()}`,
+      `Found: ${upgrades.map((u) => `${u.name} [${u.rank ?? "?"}]`).join(", ") || "none"}`,
       `Filled slots: ${slots ? JSON.stringify(slots.map((s) => [s.slot_id, s.mod, s.rank])) : "not known"}`,
       `Classes: ${[...classes].slice(0, 150).join(" ")}`,
-      `First mod card: ${card ? card.outerHTML.slice(0, 1500) : "none"}`,
+      `First mod card: ${cards[0] ? html(cards[0], 1500) : "none"}`,
+      `First arcane card: ${cards[1] ? html(cards[1], 1500) : "none"}`,
+      unread(),
+      buildData(),
     ].join("\n");
   }
 
@@ -356,7 +414,7 @@
     root.replaceChildren(button("Export build", run, true));
   }
 
-  function answer(title, text, names, buttons) {
+  function answer(title, text, upgrades, buttons) {
     const box = el("div", {
       font: "14px/1.5 system-ui, sans-serif",
       width: "320px",
@@ -370,9 +428,9 @@
     });
     box.setAttribute("role", "status");
     box.append(el("div", { fontWeight: "700", fontSize: "16px" }, title), el("div", { margin: "6px 0 10px" }, text));
-    if (names.length) {
+    if (upgrades.length) {
       const list = el("ul", { margin: "0 0 12px", paddingLeft: "20px", maxHeight: "240px", overflowY: "auto" });
-      list.append(...names.map((n) => el("li", {}, n)));
+      list.append(...upgrades.map((u) => el("li", {}, u.rank === null ? u.name : `${u.name}, rank ${u.rank}`)));
       box.append(list);
     }
     const row = el("div", { display: "flex", flexWrap: "wrap", gap: "8px" });
@@ -383,18 +441,20 @@
 
   function run() {
     const slots = filledSlots();
-    const { names, sure } = findNames();
+    const { upgrades, sure } = findUpgrades(slots);
     const count = (n) => (n === 1 ? "1 mod or arcane" : `${n} mods and arcanes`);
     const address = `https://overframe.gg${location.pathname}`;
-    const copy = () => GM_setClipboard([address, ...names].join("\n"), "text/plain");
+    // The rank has a line of its own: versions of the app that know no ranks skip it.
+    const lines = upgrades.flatMap((u) => (u.rank === null ? [u.name] : [u.name, `Rank ${u.rank}`]));
+    const copy = () => GM_setClipboard([address, ...lines].join("\n"), "text/plain");
     const copied = () =>
-      answer("Build copied", `${count(names.length)}. Paste it on the Builds page.`, names, []);
+      answer("Build copied", `${count(upgrades.length)}. Paste it on the Builds page.`, upgrades, [help]);
     const help = button("Copy report", (e) => {
-      GM_setClipboard(report(names, slots), "text/plain");
+      GM_setClipboard(report(upgrades, slots), "text/plain");
       e.target.textContent = "Report copied";
     });
 
-    if (!names.length) {
+    if (!upgrades.length) {
       answer(
         "Nothing copied",
         "No mods or arcanes found on this page. If it is still loading, wait for the mods to show and try again.",
@@ -405,18 +465,18 @@
     }
     // Two of the same arcane are two slots but one name.
     const expected = slots && new Set(slots.map((x) => x.mod)).size;
-    if (sure && expected === names.length) {
+    if (sure && expected === upgrades.length) {
       copy();
       copied();
       return;
     }
     const why =
-      expected === names.length
+      expected === upgrades.length
         ? "This page is laid out differently from what the script knows, so check this list against it."
         : expected == null
           ? "The page does not say how many mods the build has, so check this list against it."
-          : `The page's data lists ${count(expected)}, but this found ${names.length}. Check the list against the page.`;
-    answer("Not copied yet", why, names, [
+          : `The page's data lists ${count(expected)}, but this found ${upgrades.length}. Check the list against the page.`;
+    answer("Not copied yet", why, upgrades, [
       button("Copy anyway", () => {
         copy();
         copied();

@@ -245,6 +245,13 @@ fn title(slug: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
 
+/// "Rank 5" -> 5; `None` for any other line. The export script and `pageLines` in the web part give
+/// the rank of a mod or an arcane this way, below its name.
+fn rank_line(line: &str) -> Option<i64> {
+    let n = plain(line).strip_prefix("rank ")?.parse::<u8>().ok()?;
+    Some(i64::from(n))
+}
+
 /// The build in what was pasted; an error says what to do instead.
 pub fn read(view: &View, pasted: &PastedBuild) -> Result<BuildDraft, String> {
     let lines: Vec<&str> = pasted.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -252,10 +259,20 @@ pub fn read(view: &View, pasted: &PastedBuild) -> Result<BuildDraft, String> {
 
     let names = tasks::upgrade_names(view);
     let mut seen = HashSet::new();
-    let mut upgrades = Vec::new();
+    let mut upgrades: Vec<Upgrade> = Vec::new();
+    // Set while the last name read can still take a rank.
+    let mut unranked = false;
     for l in &lines {
-        if let Some(uid) = names.get(&plain(l)).filter(|u| seen.insert(u.to_string())) {
-            upgrades.push(Upgrade { uid: uid.to_string(), rank: None });
+        if let Some(uid) = names.get(&plain(l)) {
+            if seen.insert(uid.to_string()) {
+                unranked = true;
+                upgrades.push(Upgrade { uid: uid.to_string(), rank: None });
+            } else if upgrades.last().is_some_and(|u| u.uid != *uid) {
+                unranked = false; // an earlier one named again: what follows is not about the last
+            }
+        } else if let (true, Some(rank), Some(u)) = (unranked, rank_line(l), upgrades.last_mut()) {
+            u.rank = Some(rank);
+            unranked = false;
         }
     }
     if upgrades.is_empty() {
@@ -415,6 +432,11 @@ mod tests {
         assert_eq!(d.build.name, "Dante hawk tuah");
         assert_eq!(d.build.url.as_deref(), Some("https://overframe.gg/build/853765/dante/dante-hawk-tuah/"));
         assert_eq!(d.build.item.unwrap().uid, DANTE);
+        // Ranks stand below the name, which a card says twice.
+        let d = paste("Primed Flow\nPrimed Flow\n+275% Energy Max\nRank 8\nRank 3\nSteel Fiber\nPrimed Flow\nRank 2\nArcane Energize\nrank 3", None).unwrap();
+        let ranks: Vec<_> = d.upgrades.iter().map(|u| (u.uid.as_str(), u.rank)).collect();
+        assert_eq!(ranks, [(FLOW, Some(8)), (FIBER, None), (ENERGIZE, Some(3))]);
+        assert_eq!(d.build.rows[2].need, tasks::arcane_copies(3), "an arcane takes the copies of its own rank");
         // A plain list, without an address.
         let d = paste("Steel Fiber", None).unwrap();
         assert_eq!((d.build.name.as_str(), d.build.url), ("New build", None));

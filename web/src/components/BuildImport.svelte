@@ -62,8 +62,12 @@
     query = "";
     error = "";
     const d = form.draft;
+    const kept = (d?.build.rows ?? []).flatMap((r) => {
+      const rank = d?.upgrades.find((u) => u.uid === r.uid)?.rank;
+      return rank == null ? [r.name] : [r.name, `Rank ${rank}`];
+    });
     try {
-      const more = await api<BuildDraft>("builds/read", { text: [...(d?.build.rows.map((r) => r.name) ?? []), hit.name].join("\n") });
+      const more = await api<BuildDraft>("builds/read", { text: [...kept, hit.name].join("\n") });
       if (d) form.draft = { upgrades: more.upgrades, build: { ...d.build, rows: more.build.rows, missing: more.build.missing, toAdd: more.build.toAdd } };
       else { form.draft = more; form.name = more.build.name; }
     } catch (e) {
@@ -119,7 +123,7 @@
     {@const b = form.draft.build}
     <div class="build-draft">
       <label class="field">Name<input type="text" maxlength="120" bind:value={form.name} /></label>
-      <p class="muted">Found {b.rows.length} mods and arcanes{b.item ? ` for ${b.item.name}` : ""}. Leave out any that are not part of the build. An arcane counts to its top rank.</p>
+      <p class="muted">Found {b.rows.length} mods and arcanes{b.item ? ` for ${b.item.name}` : ""}. Leave out any that are not part of the build.{form.draft.upgrades.some((u) => u.rank == null) ? " Any without a rank counts to its top rank." : ""}</p>
     </div>
     <BuildRows rows={b.rows} onremove={leaveOut} />
     {@render lookup("Add what is not listed")}
