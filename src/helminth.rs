@@ -197,13 +197,12 @@ fn ability_view(view: &View, a: &Ability) -> AbilityView {
 }
 
 /// The ability `uid`, for a build to show. `None` for one Helminth cannot give.
-#[allow(dead_code)] // The Builds page takes it up with the subsumed ability of a build.
 pub fn ability(view: &View, uid: &str) -> Option<AbilityView> {
     view.cat.helminth.ability(uid).map(|a| ability_view(view, a))
 }
 
 /// The uid of the ability called `name`, for reading a build.
-#[allow(dead_code)]
+#[allow(dead_code)] // The Builds page takes it up once it reads a build's subsumed ability.
 pub fn ability_named<'a>(view: &'a View, name: &str) -> Option<&'a str> {
     view.cat.helminth.named(name).map(|a| a.uid.as_str())
 }
@@ -238,6 +237,8 @@ pub struct HelminthRow {
     pub have: i64,
     pub need: i64,
     pub on_board: bool,
+    /// The names of the builds that take one of its abilities.
+    pub builds: Vec<String>,
     pub cost: Vec<Secretion>,
 }
 
@@ -276,6 +277,10 @@ fn row(view: &View, f: &Frame) -> HelminthRow {
         have: progress.have,
         need: progress.need,
         on_board: view.manual.has_task(&f.uid),
+        builds: (view.manual.builds.iter())
+            .filter(|b| b.subsumed.as_ref().is_some_and(|s| f.abilities.contains(&s.ability)))
+            .map(|b| b.name.clone())
+            .collect(),
         cost: (f.cost.iter())
             .map(|(uid, need)| {
                 let entry = view.cat.inventory.get(uid);
@@ -419,6 +424,17 @@ mod tests {
         let blank = page(&view(None, &[("/Rhino", 1.0)]));
         let rhino = blank.rows.iter().find(|r| r.name == "Rhino").unwrap();
         assert_eq!((blank.read, rhino.state, rhino.by_hand, rhino.cost[0].have), (false, "fed", true, None));
+    }
+
+    #[test]
+    fn a_build_names_itself_on_the_warframe_whose_ability_it_takes() {
+        let mut v = view(None, &[]);
+        let subsumed = Some(crate::builds::Subsumed { ability: ROAR.into(), replaces: Some(0) });
+        let build = crate::builds::Build { name: "Nuke".into(), subsumed, ..Default::default() };
+        Arc::get_mut(&mut v.manual).unwrap().builds.push(build);
+        let wanted: Vec<(String, Vec<String>)> =
+            page(&v).rows.into_iter().filter(|r| !r.builds.is_empty()).map(|r| (r.name, r.builds)).collect();
+        assert_eq!(wanted, [("Rhino".to_string(), vec!["Nuke".to_string()])]);
     }
 
     #[test]

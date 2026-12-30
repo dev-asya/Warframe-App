@@ -1,6 +1,7 @@
 // Reading a build out of what was copied from its page (src/builds.rs does the matching).
 
-/** What a copied page says, one text to a line: its words, and the names its pictures carry.
+/** What a copied page says, one text to a line: its words, the names its pictures carry
+ *  and the ranks of its mods.
  *  The page is only parsed, never shown or run. */
 export function pageLines(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
@@ -14,6 +15,8 @@ export function pageLines(html: string): string {
     if (n instanceof Element) {
       if (/^(SCRIPT|STYLE)$/.test(n.tagName)) continue;
       for (const a of ["alt", "title", "aria-label"]) add(n.getAttribute(a));
+      const rank = n.getAttribute("data-rank");
+      if (rank && /^\d+$/.test(rank)) add(`Rank ${rank}`);
     } else if (!/^(SCRIPT|STYLE)$/.test(n.parentElement?.tagName ?? "")) add(n.nodeValue);
   }
   return out.join("\n");

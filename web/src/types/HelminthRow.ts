@@ -14,4 +14,8 @@ byHand: boolean, mastered: boolean,
 /**
  * How far getting one is, as the Farming page counts it.
  */
-note: string, have: number, need: number, onBoard: boolean, cost: Array<Secretion>, };
+note: string, have: number, need: number, onBoard: boolean, 
+/**
+ * The names of the builds that take one of its abilities.
+ */
+builds: Array<string>, cost: Array<Secretion>, };

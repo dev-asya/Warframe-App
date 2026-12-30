@@ -21,8 +21,9 @@
 
   const RANK: Record<string, number> = { owned: 0, building: 1, missing: 2, fed: 3 };
   const share = (r: HelminthRow) => (r.need ? r.have / r.need : 0);
-  /** What can be fed now first, the mastered ones leading; then the closest to being built. */
+  /** What a build waits for first, then what can be fed now, the mastered ones leading; then the closest to being built. */
   const order = (a: HelminthRow, b: HelminthRow) =>
+    Number(b.builds.length > 0 && b.state !== "fed") - Number(a.builds.length > 0 && a.state !== "fed") ||
     RANK[a.state] - RANK[b.state] ||
     (a.state === "owned" ? Number(ready(b)) - Number(ready(a)) || Number(b.mastered) - Number(a.mastered) : a.state === "missing" ? share(b) - share(a) : 0) ||
     a.name.localeCompare(b.name);
@@ -84,10 +85,11 @@
                   {:else}<div class="s wrap">Its ability is not in the game data yet</div>{/each}
                 </div>
                 <div class="main wide">
+                  {#if r.builds.length && r.state !== "fed"}<div class="s wrap"><b>Wanted by {r.builds.join(", ")}</b></div>{/if}
                   {#if r.state === "missing"}<div class="s wrap">{r.note}{r.mastered ? "" : ". Not mastered yet"}</div>
-                  {:else if r.state === "owned" && !r.mastered}<div class="s wrap">Level it to 30 before you feed it, or you will have to build another for its mastery</div>{/if}
+                  {:else if r.state === "owned" && !r.mastered}<div class="s wrap">Level it to 30 first, for its mastery</div>{/if}
                   {#if (r.state === "owned" || r.state === "building") && r.cost.length}
-                    <div class="s wrap secretions">{#each r.cost as c (c.uid)}<span class:short={c.have != null && c.have < c.need}>{c.name} {c.have != null && c.have < c.need ? `${pct(c.have)} of ` : ""}{pct(c.need)}</span>{/each}</div>
+                    <div class="s wrap secretions"><span>Takes</span>{#each r.cost as c (c.uid)}<span class:short={c.have != null && c.have < c.need}>{c.name} {c.have != null && c.have < c.need ? `${pct(c.have)} of ` : ""}{pct(c.need)}</span>{/each}</div>
                   {/if}
                 </div>
                 <div class="side">
