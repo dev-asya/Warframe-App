@@ -772,7 +772,7 @@ impl Demand {
 impl Demand {
     /// Adds what crafting the resources still short takes (the samples of a Fieldron, the ore of
     /// an alloy), down to what is farmed. The crafted resources stay listed themselves. Returns
-    /// their uids. `demand` leaves this out: a suggestion is about the resource as it is asked for.
+    /// their uids. `demand` leaves this out: the suggestions break them down per task.
     fn craft_resources(&mut self, view: &View) -> HashSet<String> {
         let recipes = crate::crafting::resource_recipes(view);
         // What the foundry is making of each.

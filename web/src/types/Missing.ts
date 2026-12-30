@@ -7,4 +7,8 @@ export type Missing = { uid: string, name: string, count: number,
 /**
  * A part or blueprint, not a material.
  */
-part: boolean, };
+part: boolean, 
+/**
+ * What it is crafted from is there: nothing to farm, only to craft.
+ */
+craft: boolean, };

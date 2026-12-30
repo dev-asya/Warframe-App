@@ -29,6 +29,8 @@ pub struct Missing {
     pub count: i64,
     /// A part or blueprint, not a material.
     pub part: bool,
+    /// What it is crafted from is there: nothing to farm, only to craft.
+    pub craft: bool,
 }
 
 /// A task that still misses something.
@@ -84,6 +86,18 @@ pub struct FarmSuggestions {
 /// Gives what is held to the tasks, the one that then misses the fewest things first.
 fn gaps(view: &View) -> Vec<GoalGap> {
     let demand = tasks::demand(view);
+    let recipes = crate::crafting::resource_recipes(view);
+    // What there is of a material, with what the foundry is making of it.
+    let mut coming: HashMap<&str, i64> = HashMap::new();
+    for f in view.inv.iter().flat_map(|i| &i.foundry) {
+        if let Some(r) = f.recipe.as_deref().and_then(|u| view.cat.part_recipes.get(u)) {
+            *coming.entry(r.result.as_str()).or_insert(0) += r.quantity;
+        }
+    }
+    let material = |uid: &str| {
+        let crafting = coming.get(uid).filter(|_| recipes.contains_key(uid)).copied().unwrap_or(0);
+        standing::held(view, uid) + crafting
+    };
     // What each task takes, and what there is of it. A part is not the material of the same uid:
     // held, it counts blueprint and crafted half together.
     let mut pool: HashMap<(bool, String), i64> = HashMap::new();
@@ -92,16 +106,16 @@ fn gaps(view: &View) -> Vec<GoalGap> {
         let mut wants = Vec::new();
         for p in goal.parts {
             pool.insert((true, p.uid.clone()), p.have);
-            wants.push(Missing { uid: p.uid, name: p.name, count: p.need, part: true });
+            wants.push(Missing { uid: p.uid, name: p.name, count: p.need, part: true, craft: false });
         }
         let gap = GoalGap { task: task.clone(), name: goal.name, missing: Vec::new(), incomplete: goal.incomplete };
         open.insert(task, (gap, wants));
     }
     for (uid, (name, uses)) in demand.materials {
-        pool.insert((false, uid.clone()), standing::held(view, &uid));
+        pool.insert((false, uid.clone()), material(&uid));
         for u in uses {
             if let Some((_, wants)) = open.get_mut(&u.task) {
-                wants.push(Missing { uid: uid.clone(), name: name.clone(), count: u.count, part: false });
+                wants.push(Missing { uid: uid.clone(), name: name.clone(), count: u.count, part: false, craft: false });
             }
         }
     }
@@ -121,6 +135,40 @@ fn gaps(view: &View) -> Vec<GoalGap> {
             *have -= taken;
             m.count -= taken;
             if m.count > 0 {
+                gap.missing.push(m);
+            }
+        }
+        // A crafted material (Fieldron, an alloy) is farmed as what it is made of, down to what
+        // drops: the limit only stops a cycle in bad data.
+        for _ in 0..200 {
+            let is_crafted = |m: &Missing| !m.part && !m.craft && recipes.contains_key(m.uid.as_str());
+            let Some(at) = gap.missing.iter().position(is_crafted) else { break };
+            let mut m = gap.missing.remove(at);
+            let recipe = recipes[m.uid.as_str()];
+            let runs = (m.count + recipe.quantity - 1) / recipe.quantity;
+            let mut short = false;
+            for n in &recipe.ingredients {
+                let have = pool.entry((false, n.uid.clone())).or_insert_with(|| material(&n.uid));
+                let need = n.count * runs;
+                let taken = need.min((*have).max(0));
+                *have -= taken;
+                if need == taken {
+                    continue;
+                }
+                short = true;
+                match gap.missing.iter_mut().find(|x| !x.part && !x.craft && x.uid == n.uid) {
+                    Some(x) => x.count += need - taken,
+                    None => gap.missing.push(Missing {
+                        uid: n.uid.clone(),
+                        name: n.name.clone(),
+                        count: need - taken,
+                        part: false,
+                        craft: false,
+                    }),
+                }
+            }
+            if !short {
+                m.craft = true;
                 gap.missing.push(m);
             }
         }
@@ -175,6 +223,9 @@ fn drop_note(at: &str, d: &Drop) -> String {
 
 /// Where to get something: by planet, with a note each; or a note alone.
 fn sources(view: &View, m: &Missing, known: &BTreeSet<&str>) -> (Vec<(String, Option<String>)>, Option<String>) {
+    if m.craft {
+        return (Vec::new(), Some("Craft it: you hold what it takes".to_string()));
+    }
     if let Some(text) = view.cat.found_in.get(&m.uid) {
         let (places, note) = planets(text, known);
         return if places.is_empty() {
@@ -254,10 +305,11 @@ pub fn suggest(view: &View) -> FarmSuggestions {
                 }
             }
         }
+        let farmed = g.missing.iter().filter(|m| !m.craft).count();
         for (place, n) in here {
             if let Some((worth, p)) = places.get_mut(&place) {
-                *worth += n as f64 / g.missing.len() as f64;
-                if n == g.missing.len() && !g.incomplete {
+                *worth += n as f64 / farmed as f64;
+                if n == farmed && !g.incomplete {
                     p.finishes.push(g.name.clone());
                 }
             }
@@ -395,6 +447,37 @@ mod tests {
         assert_eq!(s.places[0].place, "Earth");
         assert_eq!(s.places[0].finishes, ["Drops"]);
         assert_eq!(s.places[0].items[0].note.as_deref(), Some("Everest, Excavation, rotation B, 12.5%"));
+    }
+
+    #[test]
+    fn a_crafted_material_is_farmed_as_what_it_is_made_of() {
+        // Near takes three cells, crafted two at a time from fifty Rubedo.
+        let with = |counts| {
+            let mut v = view(counts, &["Near"]);
+            let mut cat = Arc::into_inner(v.cat).unwrap();
+            cat.found_in.insert(CELL.to_string(), "Clan Research (Energy Lab in the Dojo)".to_string());
+            let rubedo =
+                gamedata::CraftNeed { uid: RUBEDO.to_string(), name: "Rubedo".to_string(), count: 50, image: None };
+            cat.part_recipes.insert(
+                "/Lotus/OrokinCellBlueprint".to_string(),
+                gamedata::PartRecipe {
+                    result: CELL.to_string(),
+                    quantity: 2,
+                    credits: None,
+                    seconds: None,
+                    ingredients: vec![rubedo],
+                },
+            );
+            v.cat = Arc::new(cat);
+            suggest(&v)
+        };
+        let s = with(&[(RUBEDO, 30)]);
+        assert_eq!(goals(&s), ["Near: 70 Rubedo"], "two runs");
+        assert!(s.places.iter().all(|p| p.finishes == ["Near"]));
+        let s = with(&[(RUBEDO, 100), (CELL, 1)]);
+        assert_eq!(goals(&s), ["Near: 2 Orokin Cell"]);
+        assert!(s.goals[0].missing[0].craft && s.places.is_empty(), "only to craft");
+        assert_eq!(s.elsewhere[0].note.as_deref(), Some("Craft it: you hold what it takes"));
     }
 
     #[test]

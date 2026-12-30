@@ -67,7 +67,7 @@
         {#each data.goals.slice(0, shown) as g (g.task)}
           <button type="button" class="list-row click" onclick={() => openDetails("task:" + g.task)}>
             <span class="main"><span class="t">{g.name}</span>
-              <span class="s wrap">{g.missing.map((m) => `${fmt(m.count)} ${m.name}`).join(" · ")}{g.incomplete ? " · and what an unknown recipe takes" : ""}</span></span>
+              <span class="s wrap">{g.missing.map((m) => `${m.craft ? "craft " : ""}${fmt(m.count)} ${m.name}`).join(" · ")}{g.incomplete ? " · and what an unknown recipe takes" : ""}</span></span>
             <span class="farm-count">{fmt(g.missing.length)} to find</span>
           </button>
         {/each}

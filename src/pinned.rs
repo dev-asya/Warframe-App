@@ -62,7 +62,11 @@ pub fn list(view: &View) -> PinnedList {
         .goals
         .into_iter()
         .map(|g| {
-            let missing = g.missing.into_iter().map(|m| Line { name: m.name, count: m.count }).collect();
+            let missing = g
+                .missing
+                .into_iter()
+                .map(|m| Line { name: if m.craft { format!("Craft {}", m.name) } else { m.name }, count: m.count })
+                .collect();
             let (missing, more) = cut(missing, MISSING);
             Goal { name: g.name, missing, more }
         })
