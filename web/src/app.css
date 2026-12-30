@@ -1512,3 +1512,19 @@ pre.lines:empty { display: none; }
 .build-row .s b { font-weight: 600; color: var(--text-2); }
 .list-row button.build-name, .build-head button.build-name { padding: 0; height: auto; min-height: 0; background: none; color: inherit; font-weight: inherit; }
 .list-row button.build-name:hover, .build-head button.build-name:hover { text-decoration: underline; }
+
+/* The Helminth page: a Warframe, its ability, what it takes, what to do. */
+.helminth-row { gap: 16px; }
+.helminth-row .frame { flex: 0 0 190px; }
+.helminth-row .frame .pill { margin-top: 3px; }
+.helminth-row .main.wide { flex: 2; }
+.helminth-row .side { grid-auto-flow: column; align-items: center; gap: 6px; }
+.helminth-row .ability { display: flex; align-items: center; gap: 8px; }
+.helminth-row .ability + .ability { margin-top: 4px; }
+.helminth-row .short { color: var(--short); }
+.list-row button.link-name { padding: 0; height: auto; min-height: 0; background: none; color: inherit; font-weight: inherit; }
+.list-row button.link-name:hover { text-decoration: underline; }
+@media (max-width: 1000px) {
+  .helminth-row { flex-wrap: wrap; }
+  .helminth-row .main.wide { flex: 1 1 100%; order: 3; }
+}

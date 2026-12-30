@@ -273,6 +273,8 @@ pub struct Catalog {
     /// Resource uid -> where the game says it is found ("Ceres, Saturn, and Deimos"), from its
     /// description. Empty until the export has been downloaded once.
     pub found_in: HashMap<String, String>,
+    /// The Warframes Helminth takes and the abilities it gives. Empty like `inventory`.
+    pub helminth: crate::helminth::Table,
     pub loaded_at: Option<f64>,
 }
 
@@ -493,6 +495,9 @@ pub fn build_prepared(p: &Prepared) -> Catalog {
         catalog.found_in = p.held.get("ExportResources.json").map(|r| found_in(r, dict)).unwrap_or_default();
     }
     if let Some(recipes) = p.files.get("ExportRecipes") {
+        if let (Some(frames), Some(dict)) = (p.held.get("ExportWarframes.json"), &p.dict) {
+            catalog.helminth = crate::helminth::table(&catalog, recipes, frames, dict);
+        }
         let more = unlisted_crafts(&catalog, recipes);
         catalog.crafts.extend(more);
         catalog.crafts.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
@@ -1563,6 +1568,7 @@ pub fn build(raw: &IndexMap<String, Value>) -> Catalog {
         drops: crate::drops::Drops::default(),
         inventory: HashMap::new(),
         found_in: HashMap::new(),
+        helminth: crate::helminth::Table::default(),
         loaded_at: None,
     }
 }

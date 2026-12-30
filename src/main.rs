@@ -22,6 +22,7 @@ mod difflib;
 mod drops;
 mod eelog;
 mod gamedata;
+mod helminth;
 mod history;
 mod inventory;
 mod market;

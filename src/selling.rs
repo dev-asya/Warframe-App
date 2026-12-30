@@ -1,5 +1,6 @@
 //! What an inventory holds that nothing needs any more: blueprints and parts of equipment that is
-//! mastered, and arcanes below their top rank once a copy at that rank is held.
+//! mastered (and, for a Warframe, fed to Helminth), and arcanes below their top rank once a copy
+//! at that rank is held.
 //!
 //! Selling cannot be undone, so whatever the data does not settle is not marked: mastery that was
 //! not read, a use that gives no mastery (the ephemera made from Ash Systems), a recipe or a
@@ -134,6 +135,7 @@ impl<'a> Selling<'a> {
             if let Some(it) = cat.items.get(uid) {
                 if (direct && (it.is_prime || it.name.contains("Prime")))
                     || self.view.item_status(it).status != "mastered"
+                    || crate::helminth::still_to_feed(self.view, uid)
                 {
                     return false;
                 }
@@ -292,6 +294,17 @@ mod tests {
         let mut v = view(&ALL);
         Arc::get_mut(&mut v.cat).unwrap().recipes_available = false;
         assert_eq!(safe(&v, &bp("Lato")), 0);
+    }
+
+    #[test]
+    fn a_warframes_parts_stay_until_helminth_was_fed_it() {
+        let mut v = view(&ALL);
+        let ash = crate::helminth::Frame { uid: "/Ash".into(), name: "Ash".into(), abilities: vec![], cost: vec![] };
+        Arc::get_mut(&mut v.cat).unwrap().helminth.frames.push(ash);
+        assert_eq!(safe(&v, &bp("Ash")), 0, "mastered, but not known to be fed");
+        assert_eq!(safe(&v, &bp("Bolto")), 3, "no Warframe");
+        Arc::make_mut(&mut v.manual).fed.insert("/Ash".into(), 20.0);
+        assert_eq!(safe(&v, &bp("Ash")), 3);
     }
 
     #[test]

@@ -29,6 +29,9 @@ pub struct Manual {
     /// uid -> when it was marked
     #[serde(default)]
     pub mastered: IndexMap<String, f64>,
+    /// Warframe uid -> when it was ticked as fed to Helminth.
+    #[serde(default)]
+    pub fed: IndexMap<String, f64>,
     /// Pinned to the Overview: item, part or build uids, and relic names.
     #[serde(default)]
     pub pinned: Vec<String>,

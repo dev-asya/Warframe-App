@@ -20,7 +20,7 @@ const MARKER: &[u8] = b"\"LastInventorySync\"";
 /// more to an attacker than the inventory is to anyone. `allowed` adds three families of keys
 /// whose names vary: the daily standing pools (`DailyAffiliationCetus`...) and intrinsic ranks
 /// and points (`LPS_PILOTING`, `LPP_SPACE`).
-const KEEP_KEYS: [&str; 48] = [
+const KEEP_KEYS: [&str; 53] = [
     "LastInventorySync",
     "MiscItems",
     "Suits",
@@ -74,6 +74,13 @@ const KEEP_KEYS: [&str; 48] = [
     "Completes",
     "Tier",
     "PlayerSkills",
+    // Helminth: {"ConsumedSuits": [{"s": Warframe}], "Resources": [{"ItemType", "Count"}]}, the
+    // Warframes it was fed and the secretions it holds.
+    "InfestedFoundry",
+    "ConsumedSuits",
+    "s",
+    "Resources",
+    "Count",
 ];
 /// Mongo extended-JSON wrappers. Structural only, and only ever inside a key already allowed.
 const BSON_KEYS: [&str; 5] = ["$date", "$numberLong", "$numberInt", "$numberDouble", "$numberDecimal"];
@@ -1282,6 +1289,18 @@ mod tests {
                 "DailyAffiliationCetus": 16000, "DailyFocus": 250000,
                 "PlayerSkills": {"LPS_PILOTING": 7, "LPP_SPACE": 29267},
                 "Missions": [{"Tag": "SolNode27", "Completes": 2, "Tier": 1}]})
+        );
+    }
+
+    #[test]
+    fn helminth_keeps_what_it_was_fed_and_nothing_else() {
+        let v = json!({"InfestedFoundry": {"Name": "Wormy", "XP": 100, "Slots": 3, "InvigorationIndex": 2,
+            "ConsumedSuits": [{"s": "/Rhino", "c": {"t0": 1}}], "Resources": [{"ItemType": "/Bile", "Count": 500,
+            "RecentlyConvertedResources": []}]}});
+        assert_eq!(
+            sanitise(v),
+            json!({"InfestedFoundry": {"XP": 100, "ConsumedSuits": [{"s": "/Rhino"}],
+                "Resources": [{"ItemType": "/Bile", "Count": 500}]}})
         );
     }
 

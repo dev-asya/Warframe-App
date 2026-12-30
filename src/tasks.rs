@@ -457,6 +457,11 @@ struct Progress {
     need: i64,
 }
 
+/// Feeding a Warframe to Helminth uses it up: once it is mastered too, nothing asks for another.
+fn fed_and_mastered(view: &View, it: &Item) -> bool {
+    crate::helminth::is_fed(view, &it.uid) && view.item_status(it).status == "mastered"
+}
+
 fn item_progress(view: &View, it: &Item, plan: &Plan) -> Progress {
     let st = view.item_status(it);
     let total: i64 =
@@ -469,6 +474,9 @@ fn item_progress(view: &View, it: &Item, plan: &Plan) -> Progress {
     }
     if st.building {
         return done("Building in the foundry");
+    }
+    if fed_and_mastered(view, it) {
+        return done("Fed to Helminth");
     }
     if total == 0 {
         return Progress { state: "missing", note: "Not owned".into(), have: 0, need: 1 };
@@ -842,7 +850,7 @@ pub(crate) fn demand(view: &View) -> Demand {
             Kind::Item => {
                 let Some(it) = view.cat.items.get(&task.uid) else { continue };
                 let st = view.item_status(it);
-                if st.owned.unwrap_or(0) == 0 && !st.building {
+                if st.owned.unwrap_or(0) == 0 && !st.building && !fed_and_mastered(view, it) {
                     d.goals.entry(task.uid.clone()).or_default().name.clone_from(&t.name);
                     d.build(view, it, who, 0);
                 }

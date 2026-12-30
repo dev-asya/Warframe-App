@@ -105,6 +105,8 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, id)
     );
     "#,
+    // 4: Warframes ticked as fed to Helminth.
+    "CREATE TABLE manual_fed (account TEXT NOT NULL, uid TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (account, uid));",
 ];
 
 /// A price is kept in the history at most this often per item, and this long.
@@ -316,6 +318,7 @@ impl Db {
                 "inventories",
                 "manual_counts",
                 "manual_mastered",
+                "manual_fed",
                 "pins",
                 "tasks",
                 "builds",
@@ -569,7 +572,7 @@ fn save_account_row(tx: &Transaction, position: usize, acc: &Account) -> rusqlit
 }
 
 fn save_manual(tx: &Transaction, key: &str, manual: &Manual) -> rusqlite::Result<()> {
-    for table in ["manual_counts", "manual_mastered", "pins", "tasks", "builds"] {
+    for table in ["manual_counts", "manual_mastered", "manual_fed", "pins", "tasks", "builds"] {
         tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
     }
     for (uid, (count, set_at)) in &manual.counts {
@@ -580,6 +583,9 @@ fn save_manual(tx: &Transaction, key: &str, manual: &Manual) -> rusqlite::Result
     }
     for (uid, at) in &manual.mastered {
         tx.execute("INSERT INTO manual_mastered (account, uid, at) VALUES (?1, ?2, ?3)", params![key, uid, at])?;
+    }
+    for (uid, at) in &manual.fed {
+        tx.execute("INSERT INTO manual_fed (account, uid, at) VALUES (?1, ?2, ?3)", params![key, uid, at])?;
     }
     for (position, pin) in manual.pinned.iter().enumerate() {
         tx.execute(
@@ -616,6 +622,8 @@ fn load_manual(c: &Connection, key: &str) -> rusqlite::Result<Manual> {
         let (uid, at) = row?;
         manual.mastered.insert(uid, at);
     }
+    let mut stmt = c.prepare_cached("SELECT uid, at FROM manual_fed WHERE account = ?1 ORDER BY at")?;
+    manual.fed = stmt.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let mut stmt = c.prepare_cached("SELECT key FROM pins WHERE account = ?1 ORDER BY position")?;
     manual.pinned = stmt.query_map([key], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let mut stmt = c.prepare_cached("SELECT uid, target, added FROM tasks WHERE account = ?1 ORDER BY position")?;
@@ -701,6 +709,7 @@ mod tests {
         let mut manual = Manual::default();
         manual.counts.insert("/Part".into(), (2, 11.0));
         manual.mastered.insert("/Item".into(), 12.0);
+        manual.fed.insert("/Rhino".into(), 12.5);
         manual.pinned = vec!["Lith A1".into(), "/Item".into()];
         manual.tasks = vec![Task { uid: "/Volt".into(), target: Some(3), added: 13.0 }];
         manual.builds = vec![crate::builds::Build { id: "1".into(), name: "Nuke".into(), ..Default::default() }];
@@ -718,6 +727,7 @@ mod tests {
         assert_eq!(a.profile.as_ref().map(|p| p.fetched), Some(42.0));
         assert_eq!(a.inventory.as_ref().map(|i| i.counts["/P"]), Some(3));
         assert_eq!(a.manual.counts["/Part"], (2, 11.0));
+        assert_eq!(a.manual.fed, manual.fed);
         assert_eq!(a.manual.pinned, ["Lith A1", "/Item"]);
         assert_eq!(a.manual.tasks, manual.tasks);
         assert_eq!(a.manual.builds, manual.builds);

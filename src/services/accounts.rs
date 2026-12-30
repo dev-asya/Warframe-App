@@ -1238,6 +1238,20 @@ impl AccountService {
         })
     }
 
+    /// Ticks a Warframe as fed to Helminth, or takes the tick back.
+    pub fn set_fed(&self, uid: &str, fed: bool) -> Result<()> {
+        if self.view().cat.helminth.frame(uid).is_none() {
+            return Err(UserError::new("Helminth does not take that.").into());
+        }
+        self.edit_manual(|m| {
+            if fed {
+                m.fed.insert(uid.to_string(), now());
+            } else {
+                m.fed.shift_remove(uid);
+            }
+        })
+    }
+
     pub fn set_pinned(&self, key: &str, pinned: bool) -> Result<()> {
         self.edit_manual(|m| {
             m.pinned.retain(|k| k != key);

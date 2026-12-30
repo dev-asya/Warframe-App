@@ -93,6 +93,27 @@ pub struct Standing {
     pub daily_focus: Option<i64>,
 }
 
+/// What the inventory says about Helminth (`InfestedFoundry`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Helminth {
+    /// The uids of the Warframes it was fed.
+    pub fed: Vec<String>,
+    /// Secretion uid -> how much it holds, in tenths of a percent.
+    pub secretions: IndexMap<String, i64>,
+}
+
+/// `None` when the payload does not have it: not read, or no Helminth yet.
+fn helminth_from(data: &Value) -> Option<Helminth> {
+    let h = data.get("InfestedFoundry").filter(|h| h.is_object())?;
+    let list = |key: &str| h[key].as_array().map(Vec::as_slice).unwrap_or(&[]).iter();
+    Some(Helminth {
+        fed: list("ConsumedSuits").filter_map(|s| s["s"].as_str().map(str::to_owned)).collect(),
+        secretions: list("Resources")
+            .filter_map(|r| Some((r["ItemType"].as_str()?.to_string(), int(&r["Count"]))))
+            .collect(),
+    })
+}
+
 /// `None` when the payload has no standing at all, as in a memory capture that lost its head.
 fn standing_from(data: &Value) -> Option<Standing> {
     let list = data.get("Affiliations").and_then(Value::as_array);
@@ -347,6 +368,9 @@ pub struct Inventory {
     /// Syndicate standing and today's limits, when the payload has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<Standing>,
+    /// `None` when the payload had no Helminth, and in an inventory saved before it was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helminth: Option<Helminth>,
     pub synced_at: Option<f64>,
     pub imported: f64,
     /// How many top-level sections the payload had: a later capture of the same sync with no more
@@ -574,6 +598,7 @@ pub fn parse_inventory(data: &Value) -> Result<Inventory> {
         mastery_rank: data["PlayerLevel"].as_i64(),
         progress: progress_from(data),
         standing: standing_from(data),
+        helminth: helminth_from(data),
         synced_at: oid_time(&data["LastInventorySync"]),
         imported: now(),
         sections: data.as_object().map_or(0, |o| o.len()),
@@ -761,6 +786,19 @@ mod tests {
         );
         assert!((r.negatives[0].1 - 0.5).abs() < 1e-6);
         assert_eq!(parse_inventory(&json!({"MiscItems": []})).unwrap().rivens, None, "unknown, not none");
+    }
+
+    #[test]
+    fn helminth_is_unknown_without_its_section() {
+        let read = |v: Value| parse_inventory(&v).unwrap().helminth;
+        assert_eq!(read(json!({"Suits": []})), None, "not read, rather than nothing fed");
+        assert_eq!(read(json!({"Suits": [], "InfestedFoundry": {}})), Some(Helminth::default()), "nothing fed");
+        let h = read(json!({"Suits": [], "InfestedFoundry": {
+            "ConsumedSuits": [{"s": "/Rhino", "c": {}}, {"s": "/Ember"}],
+            "Resources": [{"ItemType": "/Bile", "Count": 500}]}}));
+        let h = h.expect("the section is there");
+        assert_eq!(h.fed, ["/Rhino", "/Ember"]);
+        assert_eq!(h.secretions["/Bile"], 500);
     }
 
     #[test]

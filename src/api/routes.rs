@@ -57,6 +57,11 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
             "/api/builds/farm",
             post(|s: State<Engine>, Typed(b): Typed<BuildId>| change(s, move |e| e.accounts.farm_build(&b.id))),
         )
+        .route("/api/helminth", get(|s: State<Engine>| view(s, |e| Ok(crate::helminth::page(&e.accounts.view())))))
+        .route(
+            "/api/helminth/fed",
+            post(|s: State<Engine>, Typed(b): Typed<SetFed>| change(s, move |e| e.accounts.set_fed(&b.uid, b.fed))),
+        )
         .route("/api/tasks/relics", get(|State(e): State<Engine>| async move { answer(e.relic_runs().await) }))
         .route("/api/item", get(item))
         .route("/api/history", get(|s: State<Engine>| view(s, |e| Ok(e.history()))))
@@ -433,6 +438,14 @@ pub struct SetPinned {
 pub struct SetMastered {
     pub uid: String,
     pub mastered: bool,
+}
+
+/// A Warframe ticked as fed to Helminth, or not.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct SetFed {
+    pub uid: String,
+    pub fed: bool,
 }
 
 /// Which reward of a screen in the history was picked; a null name undoes the pick.

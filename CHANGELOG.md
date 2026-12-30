@@ -4,6 +4,12 @@
 
 ### Added
 
+- **A Helminth page.** The Warframes you have fed Helminth and the abilities they gave, the ones
+  left, which of them you own and can feed now, and the secretions feeding takes. A missing one goes
+  on the Farming page in one click. The memory scan reads it from the inventory's `InfestedFoundry`
+  section (the Warframes fed and the secretions held, nothing else in it); without that, tick them
+  off by hand. Parts of a Warframe not fed yet are no longer marked safe to sell, and a Warframe
+  that is fed and mastered counts as done on the Farming page.
 - **A Builds page.** Bring in a mod build from Overframe by copying its page in your browser and
   pasting it, or put one together by name. It shows which mods and arcanes you own, which only need
   ranking up and where the missing ones come from: drops, syndicates, Baro Ki'Teer, Arbitration
