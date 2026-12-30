@@ -94,7 +94,8 @@ pub fn table(cat: &Catalog, recipes: &Value, warframes: &Value, dict: &Value) ->
     // Every Warframe that is not a Prime, whether its recipe is there yet or not. Umbra cannot be
     // fed; Necramechs and the Helminth's own entry are no Warframes.
     for it in cat.items.values().filter(|it| it.category == "Warframes" && !it.is_prime) {
-        let suit = warframes[&it.uid]["productCategory"] == "Suits" && !it.uid.starts_with(OWN);
+        // A Warframe too new for the export is in WFCD's list only.
+        let suit = warframes.get(&it.uid).is_none_or(|w| w["productCategory"] == "Suits") && !it.uid.starts_with(OWN);
         if suit && !it.name.contains("Prime") && !it.name.contains("Umbra") {
             frames.push(Frame { uid: it.uid.clone(), name: it.name.clone(), abilities: vec![], cost: vec![] });
         }
@@ -349,7 +350,7 @@ mod tests {
         let exports = json!({
             "/Rhino": suit(json!([{"uniqueName": ROAR, "name": "/Lang/Roar", "icon": "/Roar.png"}])),
             "/RhinoPrime": suit(json!([])), "/Umbra": suit(json!([])), "/Orion": suit(json!([])),
-            "/Sirius": suit(json!([])), "/New": suit(json!([])), "/Mech": {"productCategory": "MechSuits"},
+            "/Sirius": suit(json!([])), "/Mech": {"productCategory": "MechSuits"},
         });
         cat.helminth = table(&cat, &recipes, &exports, &json!({"/Lang/Roar": "ROAR"}));
         cat

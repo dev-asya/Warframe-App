@@ -24,7 +24,7 @@
   /** What can be fed now first, the mastered ones leading; then the closest to being built. */
   const order = (a: HelminthRow, b: HelminthRow) =>
     RANK[a.state] - RANK[b.state] ||
-    (a.state === "owned" ? Number(b.mastered) - Number(a.mastered) : a.state === "missing" ? share(b) - share(a) : 0) ||
+    (a.state === "owned" ? Number(ready(b)) - Number(ready(a)) || Number(b.mastered) - Number(a.mastered) : a.state === "missing" ? share(b) - share(a) : 0) ||
     a.name.localeCompare(b.name);
   const rows = $derived.by(() => {
     const q = st.q.trim().toLowerCase();
@@ -32,13 +32,17 @@
     return (page.data?.rows ?? []).filter((r) => (st.show === "all" || (r.state === "fed") === (st.show === "fed")) && hit(r)).sort(order);
   });
 
+  /** Too little of a secretion is held. Not known without an inventory read. */
+  const short = (r: HelminthRow) => r.cost.some((c) => c.have != null && c.have < c.need);
+  const ready = (r: HelminthRow) => r.state === "owned" && r.mastered && !short(r);
   const pct = (n: number) => `${+(n / 10).toFixed(1)}%`;
 
   function status(r: HelminthRow): { text: string; cls: string } {
     if (r.state === "fed") return { text: "Fed", cls: "good" };
     if (r.state === "building") return { text: "In the foundry", cls: "lotus" };
     if (r.state === "missing") return { text: "Not owned", cls: "missing" };
-    return r.mastered ? { text: "Ready to feed", cls: "gold" } : { text: "Owned, not mastered", cls: "lotus" };
+    if (!r.mastered) return { text: "Owned, not mastered", cls: "lotus" };
+    return short(r) ? { text: "Owned, short of secretions", cls: "bad" } : { text: "Ready to feed", cls: "gold" };
   }
 
   async function setFed(r: HelminthRow, fed: boolean) {
@@ -51,10 +55,10 @@
 
 <Page title="Helminth" {page}>
   {#snippet children(d)}
-    {@const ready = d.rows.filter((r) => r.state === "owned" && r.mastered).length}
+    {@const now = d.rows.filter(ready).length}
     <div class="page">
       <div class="page-head"><div><h1>Helminth</h1>
-        <p>{d.fed} of {d.rows.length} Warframes fed{ready ? `, ${ready} ready to feed now` : ""}. Feeding a Warframe uses it up and unlocks its ability for all your others.</p></div></div>
+        <p>{d.fed} of {d.rows.length} Warframes fed{now ? `, ${now} ready to feed now` : ""}. Feeding a Warframe uses it up and unlocks its ability for all your others.</p></div></div>
       {#if d.rows.length && !d.read}
         <p class="callout info">{d.inventoryKnown ? "The last inventory read has nothing about Helminth yet." : "No inventory loaded."} Tick what you have already fed; the next memory scan or imported inventory fills in the rest.</p>
       {/if}
@@ -81,9 +85,9 @@
                 </div>
                 <div class="main wide">
                   {#if r.state === "missing"}<div class="s wrap">{r.note}{r.mastered ? "" : ". Not mastered yet"}</div>
-                  {:else if r.state === "owned" && !r.mastered}<div class="s wrap">Level it to 30 first, or its mastery is lost until you build another</div>{/if}
-                  {#if r.state !== "fed" && r.cost.length}
-                    <div class="s wrap">Takes {#each r.cost as c, i (c.uid)}{i ? ", " : ""}<span class:short={c.have != null && c.have < c.need}>{pct(c.need)} {c.name}{c.have != null ? ` (you have ${pct(c.have)})` : ""}</span>{/each}</div>
+                  {:else if r.state === "owned" && !r.mastered}<div class="s wrap">Level it to 30 before you feed it, or you will have to build another for its mastery</div>{/if}
+                  {#if (r.state === "owned" || r.state === "building") && r.cost.length}
+                    <div class="s wrap secretions">{#each r.cost as c (c.uid)}<span class:short={c.have != null && c.have < c.need}>{c.name} {c.have != null && c.have < c.need ? `${pct(c.have)} of ` : ""}{pct(c.need)}</span>{/each}</div>
                   {/if}
                 </div>
                 <div class="side">

@@ -1515,10 +1515,11 @@ pre.lines:empty { display: none; }
 
 /* The Helminth page: a Warframe, its ability, what it takes, what to do. */
 .helminth-row { gap: 16px; }
-.helminth-row .frame { flex: 0 0 190px; }
+.helminth-row .frame { flex: 0 0 200px; }
 .helminth-row .frame .pill { margin-top: 3px; }
 .helminth-row .main.wide { flex: 2; }
-.helminth-row .side { grid-auto-flow: column; align-items: center; gap: 6px; }
+.helminth-row .side { display: flex; flex: 0 0 270px; justify-content: flex-end; align-items: center; gap: 6px; }
+.helminth-row .secretions { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .helminth-row .ability { display: flex; align-items: center; gap: 8px; }
 .helminth-row .ability + .ability { margin-top: 4px; }
 .helminth-row .short { color: var(--short); }
@@ -1527,4 +1528,5 @@ pre.lines:empty { display: none; }
 @media (max-width: 1000px) {
   .helminth-row { flex-wrap: wrap; }
   .helminth-row .main.wide { flex: 1 1 100%; order: 3; }
+  .helminth-row .side { flex-basis: auto; }
 }
