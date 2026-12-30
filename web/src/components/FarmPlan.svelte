@@ -43,7 +43,7 @@
     <div class="main"><div class="t">{x.name}</div>
       <div class="s wrap">For {x.goals.join(", ")}{x.note ? ` · ${x.note}` : ""}</div></div>
     <span class="farm-count">{fmt(x.count)}</span>
-    {#if x.sources}<button class="material-where" onclick={() => openDetails(`drop:${x.name}`)}>Sources</button>
+    {#if x.sources || x.upgrade}<button class="material-where" onclick={() => openDetails(x.upgrade ? `task:${x.uid}` : `drop:${x.name}`)}>Sources</button>
     {:else}<a class="material-where" href={wiki(x.name)} target="_blank" rel="noopener">Wiki</a>{/if}
   </div>
 {/snippet}
@@ -65,7 +65,7 @@
     {:else if st.tab === "goals"}
       <div class="list">
         {#each data.goals.slice(0, shown) as g (g.task)}
-          <button type="button" class="list-row click" onclick={() => openDetails("task:" + g.task)}>
+          <button type="button" class="list-row click" onclick={() => (g.task.startsWith("build:") ? (location.hash = "#builds") : openDetails("task:" + g.task))}>
             <span class="main"><span class="t">{g.name}</span>
               <span class="s wrap">{g.missing.map((m) => `${m.craft ? "craft " : ""}${fmt(m.count)} ${m.name}`).join(" · ")}{g.incomplete ? " · and what an unknown recipe takes" : ""}</span></span>
             <span class="farm-count">{fmt(g.missing.length)} to find</span>

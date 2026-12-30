@@ -438,7 +438,7 @@ button.ghost:hover, .btn.ghost:hover { background: var(--raise); color: var(--te
 button.icon { width: 36px; height: 36px; padding: 0; }
 button.danger { background: var(--short-bg); color: var(--short); }
 button.danger:hover { background: rgba(255, 157, 141, 0.26); color: #ffd9d2; }
-input[type=search], input[type=text], input[type=number], select {
+input[type=search], input[type=text], input[type=url], input[type=number], textarea, select {
   font: 440 var(--t-14) / 1.2 var(--font);
   color: var(--text);
   background: var(--well);
@@ -449,7 +449,7 @@ input[type=search], input[type=text], input[type=number], select {
   min-width: 0;
 }
 input::placeholder { color: var(--faint); }
-input[type=search]:hover, input[type=text]:hover, input[type=number]:hover, select:hover { border-color: var(--line-2); }
+input[type=search]:hover, input[type=text]:hover, input[type=url]:hover, textarea:hover, input[type=number]:hover, select:hover { border-color: var(--line-2); }
 /* WebKitGTK draws native selects with the GTK theme; draw them like the inputs instead. */
 select {
   -webkit-appearance: none;
@@ -1495,3 +1495,20 @@ pre.lines:empty { display: none; }
 }
 .dhead .copy-name { height: 24px; padding: 0 8px; font-size: var(--t-12); color: var(--muted); }
 .dhead .copy-name:hover { color: var(--text); }
+
+/* ---------------------------------------------------------------- the Builds page */
+.build-page { display: grid; gap: 16px; }
+.build-steps { display: grid; gap: 14px; margin: 0; padding-left: 20px; color: var(--text-2); }
+.build-steps .field { display: block; margin-bottom: 6px; }
+.build-steps textarea { width: 100%; height: auto; padding: 10px 12px; resize: vertical; font-family: var(--font); }
+.build-lookup { margin-top: 18px; }
+.build-lookup .field { display: grid; gap: 6px; max-width: 480px; font-size: var(--t-13); color: var(--muted); }
+.build-draft { display: grid; gap: 8px; }
+.build-draft .field { display: grid; gap: 6px; max-width: 480px; font-size: var(--t-13); color: var(--muted); }
+.build-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 12px; }
+.build-head .grow { flex: 1; min-width: 200px; }
+.build-head h2 { margin: 0; overflow-wrap: anywhere; }
+.build-row { align-items: flex-start; }
+.build-row .s b { font-weight: 600; color: var(--text-2); }
+.list-row button.build-name, .build-head button.build-name { padding: 0; height: auto; min-height: 0; background: none; color: inherit; font-weight: inherit; }
+.list-row button.build-name:hover, .build-head button.build-name:hover { text-decoration: underline; }

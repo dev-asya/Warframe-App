@@ -98,6 +98,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX inventory_deltas_by_account ON inventory_deltas (account, t);
     ALTER TABLE reward_history ADD COLUMN picked TEXT;
     "#,
+    // 3: mod builds to work towards.
+    r#"
+    CREATE TABLE builds (
+        account TEXT NOT NULL, position INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    "#,
 ];
 
 /// A price is kept in the history at most this often per item, and this long.
@@ -311,6 +318,7 @@ impl Db {
                 "manual_mastered",
                 "pins",
                 "tasks",
+                "builds",
                 "memscan_sections",
                 "inventory_deltas",
             ] {
@@ -561,7 +569,7 @@ fn save_account_row(tx: &Transaction, position: usize, acc: &Account) -> rusqlit
 }
 
 fn save_manual(tx: &Transaction, key: &str, manual: &Manual) -> rusqlite::Result<()> {
-    for table in ["manual_counts", "manual_mastered", "pins", "tasks"] {
+    for table in ["manual_counts", "manual_mastered", "pins", "tasks", "builds"] {
         tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
     }
     for (uid, (count, set_at)) in &manual.counts {
@@ -583,6 +591,13 @@ fn save_manual(tx: &Transaction, key: &str, manual: &Manual) -> rusqlite::Result
         tx.execute(
             "INSERT OR IGNORE INTO tasks (account, position, uid, target, added) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![key, position as i64, task.uid, task.target, task.added],
+        )?;
+    }
+    for (position, build) in manual.builds.iter().enumerate() {
+        let data = serde_json::to_string(build).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        tx.execute(
+            "INSERT OR IGNORE INTO builds (account, position, id, data) VALUES (?1, ?2, ?3, ?4)",
+            params![key, position as i64, build.id, data],
         )?;
     }
     Ok(())
@@ -607,6 +622,11 @@ fn load_manual(c: &Connection, key: &str) -> rusqlite::Result<Manual> {
     manual.tasks = stmt
         .query_map([key], |r| Ok(Task { uid: r.get(0)?, target: r.get(1)?, added: r.get(2)? }))?
         .collect::<Result<_, _>>()?;
+    let mut stmt = c.prepare_cached("SELECT data FROM builds WHERE account = ?1 ORDER BY position")?;
+    for row in stmt.query_map([key], |r| r.get::<_, String>(0))? {
+        // One a newer version wrote may not read: the others still do.
+        manual.builds.extend(serde_json::from_str::<crate::builds::Build>(&row?).ok());
+    }
     Ok(manual)
 }
 
@@ -683,6 +703,7 @@ mod tests {
         manual.mastered.insert("/Item".into(), 12.0);
         manual.pinned = vec!["Lith A1".into(), "/Item".into()];
         manual.tasks = vec![Task { uid: "/Volt".into(), target: Some(3), added: 13.0 }];
+        manual.builds = vec![crate::builds::Build { id: "1".into(), name: "Nuke".into(), ..Default::default() }];
         db.save_manual("tenno", &manual).unwrap();
 
         let back = db.load_accounts().unwrap();
@@ -699,6 +720,7 @@ mod tests {
         assert_eq!(a.manual.counts["/Part"], (2, 11.0));
         assert_eq!(a.manual.pinned, ["Lith A1", "/Item"]);
         assert_eq!(a.manual.tasks, manual.tasks);
+        assert_eq!(a.manual.builds, manual.builds);
 
         db.delete_account("tenno").unwrap();
         let back = db.load_accounts().unwrap();

@@ -137,6 +137,10 @@
     {:else if heldAs}<p class="muted" style="font-size:13px">{heldAs}</p>{/if}
     {#if h.byHand}<p class="muted" style="font-size:13px">The count is the one you set; the next inventory read replaces it.</p>{/if}
     {#if t.kind !== "resource" && t.inventoryKnown && h.ranks == null && !h.byHand}<p class="callout info">Ranked copies are counted from the next inventory read; until then only unranked ones count.</p>{/if}
-    <Acquisition name={t.name} drops={t.drops ?? []} coverage={t.dropCoverage} />
+    {#if t.builds.length}<p class="muted">For {t.builds.join(", ")}.</p>{/if}
+    {#snippet shops()}
+      {#if t.vendors.length}<div class="list" style="margin-bottom:12px">{#each t.vendors as v}<div class="list-row"><div class="main"><div class="t wrap">{v.from}</div><div class="s wrap">{[v.cost, v.note].filter(Boolean).join(". ")}</div></div></div>{/each}</div>{/if}
+    {/snippet}
+    <Acquisition name={t.name} drops={t.drops ?? []} coverage={t.dropCoverage} extra={shops} shops={t.vendors.length > 0} />
   {/if}
 {/if}

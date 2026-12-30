@@ -6,7 +6,7 @@ import type { Missing } from "./Missing";
  */
 export type GoalGap = { 
 /**
- * The task's uid.
+ * The task's uid, or "build:" and its id for a build's mods and arcanes.
  */
 task: string, name: string, missing: Array<Missing>, 
 /**

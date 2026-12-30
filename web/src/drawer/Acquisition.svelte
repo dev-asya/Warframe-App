@@ -6,7 +6,7 @@
   import type { Drop } from "../types/Drop";
   import type { DropCoverage } from "../types/DropCoverage";
   import DropRows from "./DropRows.svelte";
-  let { name, drops, coverage, extra }: { name: string; drops: Drop[]; coverage: DropCoverage | null | undefined; extra?: Snippet } = $props();
+  let { name, drops, coverage, extra, shops = false }: { name: string; drops: Drop[]; coverage: DropCoverage | null | undefined; extra?: Snippet; shops?: boolean } = $props();
 </script>
 
 <div class="dsec"><h2>Where to get it</h2>
@@ -17,7 +17,7 @@
   {#if drops.length}
     <div class="list"><DropRows drops={drops.slice(0, 8)} /></div>
     {#if drops.length > 8}<details class="more"><summary>Show {drops.length - 8} more sources</summary><div class="list"><DropRows drops={drops.slice(8)} /></div></details>{/if}
-  {:else}
+  {:else if !shops}
     <div class="muted">No matching direct drops in the available tables. Check any parts and the wiki for other sources.</div>
   {/if}
   <a class="btn ghost" style="margin-top:8px" href={wiki(name)} target="_blank" rel="noopener"><Icon name="link" /> {name} on the Warframe Wiki</a>

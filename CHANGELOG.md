@@ -4,6 +4,11 @@
 
 ### Added
 
+- **A Builds page.** Bring in a mod build from Overframe by copying its page in your browser and
+  pasting it, or put one together by name. It shows which mods and arcanes you own, which only need
+  ranking up and where the missing ones come from: drops, syndicates, Baro Ki'Teer, Arbitration
+  Honors, Nightwave and other shops. The missing ones can go on the Farming page, where What to
+  farm next now covers mods and arcanes too. The app itself never contacts Overframe.
 - **A Rivens page.** The rivens you own, each stat graded, from the inventory the memory scan or an
   imported file holds. A form to check any other riven: pick the weapon and stats, type the
   numbers at the card's rank, and see the grades, the possible range, what the weapon's rivens sold

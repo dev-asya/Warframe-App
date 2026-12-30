@@ -167,16 +167,16 @@ pub(crate) fn grouped(n: i64) -> String {
 // ------------------------------------------------------------------ copies held
 
 /// How many copies of a mod, an arcane or a resource the account holds.
-struct Held {
+pub(crate) struct Held {
     /// For an arcane, a ranked copy counts as the copies fused into it.
-    count: i64,
+    pub count: i64,
     /// The rank of each ranked copy, when the inventory says.
-    ranks: Option<Vec<i64>>,
+    pub ranks: Option<Vec<i64>>,
     /// A count set by hand, newer than the inventory, stands for all of it.
     by_hand: bool,
 }
 
-fn held(view: &View, uid: &str, kind: Kind) -> Held {
+pub(crate) fn held(view: &View, uid: &str, kind: Kind) -> Held {
     if let Some(n) = view.hand_count(uid) {
         return Held { count: n, ranks: None, by_hand: true };
     }
@@ -1148,6 +1148,10 @@ pub struct TaskDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub drops: Option<Vec<crate::drops::Drop>>,
+    /// Shops and rewards that give a mod or an arcane for certain.
+    pub vendors: Vec<crate::vendors::VendorSource>,
+    /// The builds that take it, by name.
+    pub builds: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub drop_coverage: Option<crate::views::DropCoverage>,
@@ -1187,6 +1191,8 @@ pub fn detail(view: &View, uid: &str, open_eras: &HashSet<String>) -> Option<Tas
         top_rank: None,
         rank: None,
         drops: None,
+        vendors: Vec::new(),
+        builds: Vec::new(),
         drop_coverage: None,
     };
     if let (Kind::Item, Some(it)) = (t.kind, view.cat.items.get(uid)) {
@@ -1218,6 +1224,11 @@ pub fn detail(view: &View, uid: &str, open_eras: &HashSet<String>) -> Option<Tas
     }
     v.held = Some(HeldView { count: held.count, ranks: held.ranks, by_hand: held.by_hand });
     v.drops = Some(view.cat.drops.for_name(&t.name, false).into_iter().cloned().collect());
+    if matches!(t.kind, Kind::Mod | Kind::Arcane) {
+        v.vendors = crate::vendors::sources(view, uid, &t.name);
+        let takes = |b: &&crate::builds::Build| b.upgrades.iter().any(|u| u.uid == uid);
+        v.builds = view.manual.builds.iter().filter(takes).map(|b| b.name.clone()).collect();
+    }
     v.drop_coverage =
         Some(crate::views::DropCoverage { available: view.cat.drops.available, total: view.cat.drops.total });
     Some(v)
@@ -1247,6 +1258,29 @@ pub fn uid_by_name(view: &View, name: &str) -> Option<String> {
     let resource =
         view.cat.resources.keys().find(|uid| resource_name(view, uid).is_some_and(|n| n.to_lowercase() == lower));
     resource.cloned()
+}
+
+/// Every mod and arcane by its name in lower case, the ordinary copy of those the game has more of.
+pub(crate) fn upgrade_names(view: &View) -> HashMap<String, &str> {
+    let mut out: HashMap<String, &str> = HashMap::new();
+    for (uid, e) in &view.cat.inventory {
+        if !matches!(e.kind, "Mods" | "Arcanes") || e.hidden {
+            continue;
+        }
+        let Some(name) = e.name.as_deref() else { continue };
+        let slot = out.entry(name.to_lowercase()).or_insert(uid);
+        if (variant(uid), uid.as_str()) < (variant(slot), *slot) {
+            *slot = uid;
+        }
+    }
+    out
+}
+
+/// How many copies of a mod or an arcane its task on the board still misses.
+pub(crate) fn copies_short(view: &View, task: &Task) -> Option<(String, i64)> {
+    let t = thing(view, &task.uid).filter(|t| matches!(t.kind, Kind::Mod | Kind::Arcane))?;
+    let short = task.target.unwrap_or_else(|| default_target(&t)) - held(view, &task.uid, t.kind).count;
+    (short > 0).then_some((t.name, short))
 }
 
 /// Equipment, mods, arcanes, resources and syndicates matching `q`, best matches first, for adding to the

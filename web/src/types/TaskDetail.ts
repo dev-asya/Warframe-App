@@ -5,6 +5,7 @@ import type { Drop } from "./Drop";
 import type { DropCoverage } from "./DropCoverage";
 import type { HeldView } from "./HeldView";
 import type { Ingredient } from "./Ingredient";
+import type { VendorSource } from "./VendorSource";
 
 /**
  * Everything the details panel shows for a task, on the board or not: for equipment what the
@@ -18,7 +19,15 @@ topRank?: number | null,
 /**
  * An arcane's rank the copies held make.
  */
-rank?: number | null, drops?: Array<Drop>, dropCoverage?: DropCoverage, uid: string, 
+rank?: number | null, drops?: Array<Drop>, 
+/**
+ * Shops and rewards that give a mod or an arcane for certain.
+ */
+vendors: Array<VendorSource>, 
+/**
+ * The builds that take it, by name.
+ */
+builds: Array<string>, dropCoverage?: DropCoverage, uid: string, 
 /**
  * "item", "mod", "arcane", "resource", "syndicate", or "unknown" for what the loaded data does not know.
  */

@@ -338,6 +338,17 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("an account task failed: {e}"))
 }
 
+/// Puts mods and arcanes on the board, each with how many copies; one already there asks for the
+/// larger of both. Its default is already the most a build can take.
+fn want(m: &mut accounts::Manual, wanted: Vec<(String, i64)>) {
+    for (uid, copies) in wanted {
+        match m.tasks.iter_mut().find(|t| t.uid == uid) {
+            Some(t) => t.target = t.target.map(|n| n.max(copies)),
+            None => m.tasks.push(accounts::Task { uid, target: Some(copies), added: now() }),
+        }
+    }
+}
+
 impl AccountService {
     /// The accounts kept in `db`; `notes` (what opening the database had to say) go to the
     /// activity list.
@@ -1264,6 +1275,39 @@ impl AccountService {
                 t.target = target;
             }
         })
+    }
+
+    /// Keeps a build, in place of one from the same page; with `farm` what it misses goes on the
+    /// board.
+    pub fn save_build(&self, save: crate::builds::SaveBuild) -> Result<()> {
+        let view = self.view();
+        let farm = save.farm;
+        let build = crate::builds::checked(&view, save, now()).map_err(UserError::new)?;
+        let url = build.url.clone();
+        let old = |b: &crate::builds::Build| url.is_some() && b.url == url;
+        if view.manual.builds.iter().filter(|b| !old(b)).count() >= crate::builds::MAX_BUILDS {
+            return Err(UserError::new("That is as many builds as the app keeps: remove one first.").into());
+        }
+        let wanted = if farm { crate::builds::wanted(&view, &build) } else { Vec::new() };
+        self.edit_manual(|m| {
+            m.builds.retain(|b| !old(b));
+            m.builds.push(build);
+            want(m, wanted);
+        })
+    }
+
+    /// Forgets a build. What it put on the farming board stays there.
+    pub fn remove_build(&self, id: &str) -> Result<()> {
+        self.edit_manual(|m| m.builds.retain(|b| b.id != id))
+    }
+
+    /// Puts what a build misses on the farming board.
+    pub fn farm_build(&self, id: &str) -> Result<()> {
+        let view = self.view();
+        let build = view.manual.builds.iter().find(|b| b.id == id);
+        let build = build.ok_or_else(|| UserError::new("That build is not kept any more."))?;
+        let wanted = crate::builds::wanted(&view, build);
+        self.edit_manual(|m| want(m, wanted))
     }
 
     /// Takes the finished tasks off the board; how many there were.

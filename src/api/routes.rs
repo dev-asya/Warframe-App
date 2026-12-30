@@ -40,6 +40,23 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
             get(|s: State<Engine>| view(s, |e| Ok(crate::tasks::totals(&e.accounts.view())))),
         )
         .route("/api/task", get(task))
+        .route("/api/builds", get(|s: State<Engine>| view(s, |e| Ok(crate::builds::list(&e.accounts.view())))))
+        .route(
+            "/api/builds/read",
+            post(|s: State<Engine>, Typed(b): Typed<crate::builds::PastedBuild>| {
+                view(s, move |e| crate::builds::read(&e.accounts.view(), &b).map_err(|why| UserError::new(why).into()))
+            }),
+        )
+        .route(
+            "/api/builds/save",
+            post(|s: State<Engine>, Typed(b): Typed<crate::builds::SaveBuild>| {
+                change(s, move |e| e.accounts.save_build(b))
+            }),
+        )
+        .route(
+            "/api/builds/farm",
+            post(|s: State<Engine>, Typed(b): Typed<BuildId>| change(s, move |e| e.accounts.farm_build(&b.id))),
+        )
         .route("/api/tasks/relics", get(|State(e): State<Engine>| async move { answer(e.relic_runs().await) }))
         .route("/api/item", get(item))
         .route("/api/history", get(|s: State<Engine>| view(s, |e| Ok(e.history()))))
@@ -123,6 +140,10 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
             }),
         )
         .route("/api/manual/task", post(manual_task))
+        .route(
+            "/api/builds/remove",
+            post(|s: State<Engine>, Typed(b): Typed<BuildId>| change(s, move |e| e.accounts.remove_build(&b.id))),
+        )
         .route(
             "/api/history/pick",
             post(|s: State<Engine>, Typed(b): Typed<Pick>| {
@@ -383,6 +404,12 @@ pub struct AccountKey {
 #[ts(export)]
 pub struct ByUid {
     pub uid: String,
+}
+
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct BuildId {
+    pub id: String,
 }
 
 /// A count set by hand; null removes it.

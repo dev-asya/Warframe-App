@@ -15,9 +15,11 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::builds::chance;
 use crate::drops::Drop;
 use crate::standing;
 use crate::tasks;
+use crate::vendors;
 use crate::views::View;
 
 /// Something a task still misses.
@@ -37,7 +39,7 @@ pub struct Missing {
 #[derive(Serialize, TS)]
 #[ts(export)]
 pub struct GoalGap {
-    /// The task's uid.
+    /// The task's uid, or "build:" and its id for a build's mods and arcanes.
     pub task: String,
     pub name: String,
     pub missing: Vec<Missing>,
@@ -57,6 +59,8 @@ pub struct FarmItem {
     pub note: Option<String>,
     /// The drop tables know where it drops.
     pub sources: bool,
+    /// A mod or an arcane: its task has details of its own.
+    pub upgrade: bool,
     pub goals: Vec<String>,
 }
 
@@ -176,9 +180,37 @@ fn gaps(view: &View) -> Vec<GoalGap> {
             out.push(gap);
         }
     }
+    out.extend(upgrade_gaps(view));
     out.sort_by_key(|g| g.missing.len());
     out
 }
+
+/// The mods and arcanes on the board that are still missing, under the first build that takes
+/// them, or on their own.
+fn upgrade_gaps(view: &View) -> Vec<GoalGap> {
+    let mut out: IndexMap<String, GoalGap> = IndexMap::new();
+    for task in &view.manual.tasks {
+        let Some((name, count)) = tasks::copies_short(view, task) else { continue };
+        let build = view.manual.builds.iter().find(|b| b.upgrades.iter().any(|u| u.uid == task.uid));
+        let (key, title) =
+            build.map_or_else(|| (task.uid.clone(), name.clone()), |b| (format!("build:{}", b.id), b.name.clone()));
+        let gap = out.entry(key.clone()).or_insert_with(|| GoalGap {
+            task: key,
+            name: title,
+            missing: Vec::new(),
+            incomplete: false,
+        });
+        gap.missing.push(Missing { uid: task.uid.clone(), name, count, part: false, craft: false });
+    }
+    out.into_values().collect()
+}
+
+fn is_upgrade(view: &View, uid: &str) -> bool {
+    view.cat.inventory.get(uid).is_some_and(|e| matches!(e.kind, "Mods" | "Arcanes"))
+}
+
+/// A mod many missions reward is listed on this many planets, the likeliest.
+const UPGRADE_PLANETS: usize = 3;
 
 /// The planets and regions a description names, and the description itself when it says more than
 /// that. Railjack's Proximas are no planets, and neither are fissures or the Granum Void.
@@ -247,12 +279,20 @@ fn sources(view: &View, m: &Missing, known: &BTreeSet<&str>) -> (Vec<(String, Op
             *slot = (node, d);
         }
     }
+    let upgrade = is_upgrade(view, &m.uid);
+    if upgrade {
+        best.sort_by(|_, a, _, b| b.1.chance.total_cmp(&a.1.chance));
+        best.truncate(UPGRADE_PLANETS);
+    }
     if !best.is_empty() {
         return (best.into_iter().map(|(p, (node, d))| (p.to_string(), Some(drop_note(node, d)))).collect(), None);
     }
-    // An enemy's chance is that of its table times that of the item in it.
-    let real = |d: &Drop| d.chance * d.enemy_drop_chance.map_or(1.0, |c| c / 100.0);
-    let any = drops.into_iter().max_by(|a, b| real(a).total_cmp(&real(b)));
+    if upgrade {
+        if let Some(v) = vendors::sources(view, &m.uid, &m.name).into_iter().next() {
+            return (Vec::new(), Some([Some(v.from), v.cost].into_iter().flatten().collect::<Vec<_>>().join(", ")));
+        }
+    }
+    let any = drops.into_iter().max_by(|a, b| chance(a).total_cmp(&chance(b)));
     (Vec::new(), any.map(|d| d.location.clone()))
 }
 
@@ -280,6 +320,7 @@ pub fn suggest(view: &View) -> FarmSuggestions {
                 count: 0,
                 image: view.icon_of(&m.uid, &m.name),
                 note,
+                upgrade: is_upgrade(view, &m.uid),
                 sources: !view.cat.drops.for_name(&m.name, m.part).is_empty(),
                 goals: Vec::new(),
             };

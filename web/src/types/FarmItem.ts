@@ -11,4 +11,8 @@ note: string | null,
 /**
  * The drop tables know where it drops.
  */
-sources: boolean, goals: Array<string>, };
+sources: boolean, 
+/**
+ * A mod or an arcane: its task has details of its own.
+ */
+upgrade: boolean, goals: Array<string>, };

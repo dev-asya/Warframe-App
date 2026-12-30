@@ -35,6 +35,9 @@ pub struct Manual {
     /// The farming board, in the order the tasks were added.
     #[serde(default)]
     pub tasks: Vec<Task>,
+    /// Mod builds to work towards (`builds.rs`), in the order they were added.
+    #[serde(default)]
+    pub builds: Vec<crate::builds::Build>,
     /// The farming planner's equipment goals up to 0.7.0. Read once and moved into `tasks`
     /// (`adopt_goals`); never written again.
     #[serde(default, skip_serializing)]

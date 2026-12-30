@@ -26,6 +26,7 @@ export const NAV: NavItem[] = [
   { id: "foundry", title: "Foundry", icon: "foundry", group: "Craft and trade" },
   { id: "market", title: "Market", icon: "market" },
   { id: "rivens", title: "Rivens", icon: "rivens" },
+  { id: "builds", title: "Builds", icon: "builds" },
   {
     id: "farming", title: "Farming", icon: "tasks",
     badge: (S) => S.tasks.done, badgeTitle: (n) => `${n} farming task${n === 1 ? "" : "s"} done`,

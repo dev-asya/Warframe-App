@@ -39,6 +39,8 @@ Linux it runs natively next to the game (no Wine needed for the app itself).
   panel beside the card grades every stat, shows where each roll landed, and what rivens with the
   same positives are listed for on warframe.market. The last riven read is also on the Rivens page, with the
   rivens you own (from the inventory), a form to check any other, and what each weapon's sell for.
+- **Builds:** paste a copied Overframe build page, or pick mods and arcanes by name, to see what
+  you still need, where it comes from, and put it on the Farming page.
 - **Standing:** rank progress for every syndicate, rank-up costs, what's left of today's daily
   limits, medallions you hold, and what each syndicate's offerings are worth in platinum.
 - **Mastery, prime sets, relics:** filterable lists with the parts you have and where to farm the
