@@ -703,7 +703,12 @@ mod tests {
         manual.mastered.insert("/Item".into(), 12.0);
         manual.pinned = vec!["Lith A1".into(), "/Item".into()];
         manual.tasks = vec![Task { uid: "/Volt".into(), target: Some(3), added: 13.0 }];
-        manual.builds = vec![crate::builds::Build { id: "1".into(), name: "Nuke".into(), ..Default::default() }];
+        manual.builds = vec![crate::builds::Build {
+            id: "1".into(),
+            name: "Nuke".into(),
+            subsumed: Some(crate::builds::Subsumed { ability: "/Lotus/Roar".into(), replaces: Some(2) }),
+            ..Default::default()
+        }];
         db.save_manual("tenno", &manual).unwrap();
 
         let back = db.load_accounts().unwrap();

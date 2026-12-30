@@ -27,6 +27,17 @@ pub struct Upgrade {
     pub rank: Option<i64>,
 }
 
+/// The ability a build puts on its Warframe through Helminth.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Subsumed {
+    /// The game's unique name of the ability.
+    pub ability: String,
+    /// The ability it takes the place of, 0 to 3; null when the page does not say.
+    #[serde(default)]
+    pub replaces: Option<i64>,
+}
+
 /// A build as it is kept.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Build {
@@ -40,6 +51,9 @@ pub struct Build {
     pub item: Option<String>,
     #[serde(default)]
     pub upgrades: Vec<Upgrade>,
+    /// Kept, but not read from a page yet.
+    #[serde(default)]
+    pub subsumed: Option<Subsumed>,
     /// When it was added, epoch seconds.
     #[serde(default)]
     pub added: f64,
@@ -340,6 +354,7 @@ pub fn checked(view: &View, save: SaveBuild, now: f64) -> Result<Build, String> 
         url: save.url.as_deref().and_then(page).map(|(u, _)| u),
         item: save.item.filter(|u| view.cat.items.contains_key(u)),
         upgrades,
+        subsumed: None,
         added: now,
     })
 }
