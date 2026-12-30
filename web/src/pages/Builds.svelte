@@ -15,6 +15,16 @@
 
   const page = loader<Builds>("builds", ["catalog", "tasks", "inventory"]);
   let removing = $state("");
+  // The build whose link is being typed, and what is typed so far.
+  let linking = $state({ id: "", url: "" });
+  async function link(e: SubmitEvent, b: BuildView) {
+    e.preventDefault();
+    const url = linking.url.trim();
+    if (await act("builds/link", { id: b.id, url }, url ? "Link saved" : "Link removed")) {
+      linking = { id: "", url: "" };
+      await changed();
+    }
+  }
 
   async function farm(b: BuildView) {
     if (await act("builds/farm", { id: b.id }, "Added to the farming board")) await changed();
@@ -50,9 +60,18 @@
                 {#if b.toAdd}<button class="primary" onclick={() => farm(b)}><Icon name="plus" /> Farm {b.toAdd} missing</button>
                 {:else if b.missing}<a class="btn" href="#farming">See on Farming</a>{/if}
                 {#if b.url}<a class="btn" href={b.url} target="_blank" rel="noopener"><Icon name="link" /> Overframe</a>{/if}
+                {#if linking.id !== b.id}<button onclick={() => (linking = { id: b.id, url: b.url ?? "" })}>{b.url ? "Edit link" : "Add Overframe link"}</button>{/if}
                 <button onclick={() => remove(b)} onblur={() => (removing = "")}>{removing === b.id ? "Click again to remove" : "Remove"}</button>
               </div>
             </div>
+            {#if linking.id === b.id}
+              <form class="build-link" onsubmit={(e) => link(e, b)}>
+                <!-- svelte-ignore a11y_autofocus -->
+                <input type="text" inputmode="url" autofocus autocomplete="off" aria-label="Overframe link of {b.name}" placeholder="https://overframe.gg/build/..." bind:value={linking.url} />
+                <button class="primary" disabled={!linking.url.trim() && !b.url}>Save link</button>
+                <button type="button" onclick={() => (linking = { id: "", url: "" })}>Cancel</button>
+              </form>
+            {/if}
             <BuildRows rows={b.rows} />
             <BuildExtras build={b} />
           </section>

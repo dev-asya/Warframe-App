@@ -1509,6 +1509,8 @@ pre.lines:empty { display: none; }
 .build-head .grow { flex: 1; min-width: 200px; }
 .build-head h2 { margin: 0; overflow-wrap: anywhere; }
 .build-row { align-items: flex-start; }
+.build-link { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.build-link input { flex: 1; min-width: 220px; max-width: 640px; }
 .build-part { margin: 20px 0 4px; font-size: var(--t-14); }
 .build-row .s b { font-weight: 600; color: var(--text-2); }
 .list-row button.build-name, .build-head button.build-name { padding: 0; height: auto; min-height: 0; background: none; color: inherit; font-weight: inherit; }

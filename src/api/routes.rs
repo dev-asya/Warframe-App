@@ -54,6 +54,12 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
             }),
         )
         .route(
+            "/api/builds/link",
+            post(|s: State<Engine>, Typed(b): Typed<BuildLink>| {
+                change(s, move |e| e.accounts.link_build(&b.id, &b.url))
+            }),
+        )
+        .route(
             "/api/builds/farm",
             post(|s: State<Engine>, Typed(b): Typed<BuildId>| change(s, move |e| e.accounts.farm_build(&b.id))),
         )
@@ -415,6 +421,14 @@ pub struct ByUid {
 #[ts(export)]
 pub struct BuildId {
     pub id: String,
+}
+
+/// The Overframe page of a build; empty for none.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct BuildLink {
+    pub id: String,
+    pub url: String,
 }
 
 /// A count set by hand; null removes it.

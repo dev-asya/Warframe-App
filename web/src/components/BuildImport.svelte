@@ -2,7 +2,7 @@
 <script lang="ts" module>
   import type { BuildDraft } from "../types/BuildDraft";
   // Kept while the app is open, so a look at another page loses nothing.
-  const form = $state({ url: "", text: "", name: "", farm: true, draft: null as BuildDraft | null });
+  const form = $state({ url: "", text: "", name: "", link: "", farm: true, draft: null as BuildDraft | null });
 </script>
 
 <script lang="ts">
@@ -30,6 +30,7 @@
       const body: PastedBuild = { text: form.text, url: form.url.trim() || undefined };
       form.draft = await api<BuildDraft>("builds/read", body);
       form.name = form.draft.build.name;
+      form.link = form.draft.build.url ?? "";
     } catch (e) {
       form.draft = null;
       error = (e as Error).message;
@@ -70,7 +71,7 @@
     try {
       const more = await api<BuildDraft>("builds/read", { text: [...kept, hit.name].join("\n") });
       if (d) form.draft = { upgrades: more.upgrades, build: { ...d.build, rows: more.build.rows, missing: more.build.missing, toAdd: more.build.toAdd } };
-      else { form.draft = more; form.name = more.build.name; }
+      else { form.draft = more; form.name = more.build.name; form.link = form.url.trim(); }
     } catch (e) {
       error = (e as Error).message;
     }
@@ -85,14 +86,14 @@
     };
   }
   function clear() {
-    Object.assign(form, { url: "", text: "", name: "", farm: true, draft: null });
+    Object.assign(form, { url: "", text: "", name: "", link: "", farm: true, draft: null });
     error = "";
   }
   async function save() {
     const d = form.draft;
     if (!d) return;
     busy = true;
-    const body: SaveBuild = { name: form.name, url: d.build.url, item: d.build.item?.uid ?? null, upgrades: d.upgrades, farm: form.farm,
+    const body: SaveBuild = { name: form.name, url: form.link.trim() || null, item: d.build.item?.uid ?? null, upgrades: d.upgrades, farm: form.farm,
       subsumed: d.build.subsumed ? { ability: d.build.subsumed.ability.uid, replaces: d.build.subsumed.replaces } : null,
       shards: d.build.shards.map((r) => ({ uid: r.uid, count: r.need })), shardBonuses: d.build.shardBonuses };
     if (await act("builds/save", body, "Build saved")) {
@@ -126,6 +127,7 @@
     {@const b = form.draft.build}
     <div class="build-draft">
       <label class="field">Name<input type="text" maxlength="120" bind:value={form.name} /></label>
+      <label class="field">Overframe link<input type="url" placeholder="https://overframe.gg/build/..." autocomplete="off" bind:value={form.link} /></label>
       <p class="muted">Found {b.rows.length} mods and arcanes{b.item ? ` for ${b.item.name}` : ""}. Leave out any that are not part of the build.{form.draft.upgrades.some((u) => u.rank == null) ? " Any without a rank counts to its top rank." : ""}</p>
     </div>
     <BuildRows rows={b.rows} onremove={leaveOut} />

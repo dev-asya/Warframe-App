@@ -1315,6 +1315,24 @@ impl AccountService {
         self.edit_manual(|m| m.builds.retain(|b| b.id != id))
     }
 
+    /// Sets the Overframe page of a build; nothing typed takes it off.
+    pub fn link_build(&self, id: &str, typed: &str) -> Result<()> {
+        let url = crate::builds::link(typed).map_err(UserError::new)?;
+        let view = self.view();
+        if !view.manual.builds.iter().any(|b| b.id == id) {
+            return Err(UserError::new("That build is not kept any more.").into());
+        }
+        // Importing a page again replaces the build that has its link, so only one can.
+        if let Some(other) = view.manual.builds.iter().find(|b| b.id != id && url.is_some() && b.url == url) {
+            return Err(UserError::new(format!("{} already has that link.", other.name)).into());
+        }
+        self.edit_manual(|m| {
+            for b in m.builds.iter_mut().filter(|b| b.id == id) {
+                b.url.clone_from(&url);
+            }
+        })
+    }
+
     /// Puts what a build misses on the farming board.
     pub fn farm_build(&self, id: &str) -> Result<()> {
         let view = self.view();

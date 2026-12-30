@@ -363,6 +363,18 @@ fn page(url: &str) -> Option<(String, Vec<String>)> {
     (number && clean).then(|| (format!("https://overframe.gg/build/{}/", parts.join("/")), parts))
 }
 
+/// The address to keep for what was typed as one: `None` for nothing typed, an error for anything
+/// but a build's page.
+pub fn link(typed: &str) -> Result<Option<String>, String> {
+    if typed.trim().is_empty() {
+        return Ok(None);
+    }
+    let found = page(typed).map(|(url, _)| Some(url));
+    found.ok_or_else(|| {
+        "That is not the address of an Overframe build. It looks like https://overframe.gg/build/357969/.".into()
+    })
+}
+
 /// "dante-hawk-tuah" -> "Dante hawk tuah".
 fn title(slug: &str) -> String {
     let words = slug.replace(['-', '_'], " ");
@@ -527,7 +539,7 @@ pub fn checked(view: &View, save: SaveBuild, now: f64) -> Result<Build, String> 
     Ok(Build {
         id: format!("{:x}", (now * 1000.0) as u64),
         name: if name.is_empty() { "New build".to_string() } else { name },
-        url: save.url.as_deref().and_then(page).map(|(u, _)| u),
+        url: link(save.url.as_deref().unwrap_or(""))?,
         item: save.item.filter(|u| view.cat.items.contains_key(u)),
         upgrades,
         subsumed: (save.subsumed)
@@ -808,7 +820,16 @@ mod tests {
             shard_bonuses: vec![],
             farm: false,
         };
-        let b = checked(&v, save(&[FLOW, FLOW, "/Gone"], "javascript:alert(1)"), 5.0).unwrap();
+        let b = checked(&v, save(&[FLOW, FLOW, "/Gone"], " "), 5.0).unwrap();
+        assert!(
+            checked(&v, save(&[FLOW], "javascript:alert(1)"), 5.0).is_err(),
+            "a wrong link is not dropped silently"
+        );
+        assert_eq!(
+            link("overframe.gg/build/357969/khora-prime/x?a=1").unwrap().unwrap(),
+            "https://overframe.gg/build/357969/khora-prime/x/"
+        );
+        assert!(link("https://overframe.gg.evil.com/build/1/").is_err());
         assert_eq!((b.name.as_str(), b.upgrades.len(), b.url, b.item), ("New build", 1, None, None));
         assert_eq!((b.subsumed, b.shards), (None, vec![]), "no such ability, and a mod is no shard");
         assert!(checked(&v, save(&["/Gone"], ""), 5.0).is_err());
