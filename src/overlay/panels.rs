@@ -31,8 +31,9 @@ const RIVEN: Colour = Colour::hex(0xc5b0ff);
 const WEAPON: Colour = Colour::hex(0xfffdf7);
 const STAT: Colour = Colour::hex(0xfffdf7);
 const DARK: Colour = Colour::hex(0x0c1120);
-/// The corner of a panel, and of the tags in it, in units.
-const CORNER: f32 = 10.0;
+/// The corner of a panel and of the tags in it, in units: small and tight, like the window's boxes.
+const CORNER: f32 = 6.0;
+const TAG_CORNER: f32 = 4.0;
 
 fn grade_colour(grade: &str) -> Colour {
     match grade.chars().next() {
@@ -106,7 +107,7 @@ fn item_panel(c: &mut Canvas, b: [f32; 4], u: f32, it: &RewardItem, best: bool) 
     if best {
         let tx = x + w - tag_w;
         let ty = y + (h - tag.line()) / 2.0;
-        c.fill(tx, ty, tag_w, tag.line(), tag.line() / 2.0, NOW);
+        c.fill(tx, ty, tag_w, tag.line(), TAG_CORNER * u, NOW);
         c.text(tag, tx + 7.0 * u, ty + tag.ascent(), "Best");
     }
     y += h;
@@ -177,7 +178,7 @@ fn item_panel(c: &mut Canvas, b: [f32; 4], u: f32, it: &RewardItem, best: bool) 
     for (style, fill, text) in shown.unwrap_or_default().iter().rev() {
         let tag_w = style.width(text) + 2.0 * pad;
         px -= tag_w;
-        c.fill(px, y, tag_w, line, line / 2.0, *fill);
+        c.fill(px, y, tag_w, line, TAG_CORNER * u, *fill);
         c.text(*style, px + pad, baseline(*style, y, line), text);
         px -= gap;
     }
@@ -266,7 +267,7 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
     if let Some(grade) = r.overall {
         let bx = x + iw - badge_w;
         let by = y + (h - badge.line()) / 2.0;
-        c.fill(bx, by, badge_w, badge.line(), 7.0 * u, grade_colour(grade));
+        c.fill(bx, by, badge_w, badge.line(), TAG_CORNER * u, grade_colour(grade));
         c.text(badge, bx + 7.0 * u, by + badge.ascent(), grade);
     }
     y += h;

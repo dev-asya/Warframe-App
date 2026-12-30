@@ -54,12 +54,13 @@
   /* The day and night halves of the open-world cycles. */
   --day: #4a5b8c;
   --night: #0c1120;
-  /* Shape: radius follows size. */
-  --r-tag: 6px;
-  --r-control: 10px;
-  --r-tile: 14px;
-  --r-card: 18px;
-  --r-sheet: 22px;
+  /* Shape: boxes have small, tight corners. Round is kept for what is a circle or a track: rings,
+     dots, counts, switches, bars. */
+  --r-tag: 5px;
+  --r-control: 6px;
+  --r-tile: 8px;
+  --r-card: 10px;
+  --r-sheet: 12px;
   --shadow: 0 24px 64px rgba(3, 6, 16, 0.6);
   --scrim: rgba(6, 9, 20, 0.68);
   --font: "Mona Sans", "Noto Sans", system-ui, sans-serif;
@@ -149,7 +150,7 @@ input[type=checkbox] { accent-color: var(--yours); }
 #nav a.on .key { border-color: rgba(23, 29, 48, 0.35); color: var(--chosen-ink); }
 #nav .nav-badge {
   padding: 4px 8px;
-  border-radius: 99px;
+  border-radius: var(--r-tag);
   background: var(--done-bg);
   color: var(--done);
   font: 620 var(--t-12) / 1 var(--font);
@@ -168,7 +169,7 @@ input[type=checkbox] { accent-color: var(--yours); }
   height: 42px;
   padding: 0 10px 0 14px;
   border: none;
-  border-radius: 21px;
+  border-radius: var(--r-control);
   background: var(--ground);
   color: var(--muted);
   font: 450 var(--t-14) / 1 var(--font);
@@ -197,7 +198,7 @@ kbd {
   gap: 9px;
   height: 42px;
   padding: 0 14px;
-  border-radius: 21px;
+  border-radius: var(--r-control);
   color: var(--text-2);
   font-size: var(--t-13);
   text-decoration: none;
@@ -231,7 +232,7 @@ kbd {
   gap: 10px;
   padding: 0 14px;
   border: none;
-  border-radius: 23px;
+  border-radius: var(--r-control);
   background: var(--ground);
   color: var(--text);
   text-align: left;
@@ -404,7 +405,7 @@ h3 { margin: 0; font: 650 var(--t-16) / 1.25 var(--font); }
 .card .empty { background: none; padding: 2px 0 4px; }
 .skeleton {
   height: 14px;
-  border-radius: 7px;
+  border-radius: var(--r-control);
   background: linear-gradient(90deg, var(--raise) 0%, var(--raise-2) 50%, var(--raise) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
@@ -486,7 +487,7 @@ input[type=number] { width: 88px; }
 .seg button {
   height: auto;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: var(--r-tag);
   background: transparent;
   color: var(--muted);
   font: 520 var(--t-13) / 1 var(--font);
@@ -512,7 +513,7 @@ input[type=checkbox]:not(.switch input) {
   width: 17px;
   height: 17px;
   margin: 0;
-  border-radius: 5px;
+  border-radius: var(--r-tag);
   background: var(--raise-2);
   cursor: pointer;
 }
@@ -554,7 +555,7 @@ input[type=checkbox]:not(.switch input):checked {
   align-items: center;
   gap: 4px;
   padding: 4px 9px;
-  border-radius: 99px;
+  border-radius: var(--r-tag);
   background: var(--raise-2);
   color: var(--text-2);
   font: 560 var(--t-12) / 1.15 var(--font);
@@ -580,7 +581,7 @@ input[type=checkbox]:not(.switch input):checked {
   display: inline-flex;
   align-items: center;
   padding: 4px 9px;
-  border-radius: 99px;
+  border-radius: var(--r-tag);
   font: 600 var(--t-12) / 1.15 var(--font);
   color: var(--text-2);
   background: color-mix(in srgb, currentColor 14%, transparent);
@@ -720,7 +721,7 @@ button.list-row.click { border-radius: var(--r-control); width: calc(100% + 16px
 }
 .icard .meta { gap: 6px 9px; }
 .icard:hover { background: var(--raise); }
-.icard > .art { width: 72px; height: auto; min-height: 60px; padding: 6px; border-radius: 13px; background: var(--ground); }
+.icard > .art { width: 72px; height: auto; min-height: 60px; padding: 6px; border-radius: var(--r-tag); background: var(--ground); }
 .icard > .art.lg { width: 96px; min-height: 116px; padding: 8px; }
 .card .icard { background: var(--raise); }
 .card .icard:hover { background: var(--raise-2); }
@@ -750,7 +751,7 @@ button.list-row.click { border-radius: var(--r-control); width: calc(100% + 16px
   position: relative;
   width: 32px;
   height: 32px;
-  border-radius: 9px;
+  border-radius: var(--r-tag);
   background: var(--ground);
   display: grid;
   place-items: center;
@@ -813,7 +814,7 @@ button.list-row.click { border-radius: var(--r-control); width: calc(100% + 16px
   gap: 7px;
   min-width: 0;
   padding: 0 11px;
-  border-radius: 9px;
+  border-radius: var(--r-tag);
   font-size: var(--t-13);
   white-space: nowrap;
   overflow: hidden;
@@ -826,7 +827,7 @@ a.tseg:hover, button.tseg:hover { text-decoration: none; filter: brightness(1.12
 .tseg.plain { background: var(--raise-2); color: var(--text-2); }
 /* What comes after a turn: its name and a swatch of its tone, no bar, since its length is unknown. */
 .tseg.next { background: none; box-shadow: none; color: var(--muted); padding-left: 6px; }
-.tseg.next::before { content: ""; width: 10px; height: 10px; flex: none; border-radius: 3px; background: var(--raise-2); }
+.tseg.next::before { content: ""; width: 10px; height: 10px; flex: none; border-radius: 2px; background: var(--raise-2); }
 .tseg.next.day::before { background: var(--day); }
 .tseg.next.night::before { background: var(--night); box-shadow: inset 0 0 0 1px var(--line-2); }
 a.tseg.next:hover { filter: none; color: var(--text); }
@@ -1101,7 +1102,7 @@ details.more summary:hover { color: var(--text); }
 }
 .inv-tile.click { cursor: pointer; }
 .inv-tile.click:hover { background: var(--raise); }
-.inv-pic { width: 60px; height: 60px; padding: 6px; border-radius: 13px; background: var(--ground); flex: none; object-fit: contain; }
+.inv-pic { width: 60px; height: 60px; padding: 6px; border-radius: var(--r-tag); background: var(--ground); flex: none; object-fit: contain; }
 .inv-pic.none { display: block; background: var(--ground) url("../icons/endo.png") center / 20px no-repeat; opacity: .4; }
 .inv-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .inv-name { font-weight: 580; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
@@ -1164,7 +1165,7 @@ details.more summary:hover { color: var(--text); }
   height: auto;
   padding: 5px 11px;
   border: none;
-  border-radius: 99px;
+  border-radius: var(--r-tag);
   background: var(--raise-2);
   color: var(--text-2);
   font: 500 var(--t-13) / 1.25 var(--font);
@@ -1241,7 +1242,7 @@ a.chip.res { cursor: pointer; }
 
 /* ------------------------------------------------------------------ settings */
 .settings-nav { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 24px; }
-.settings-nav a { padding: 7px 13px; border-radius: 99px; background: var(--card); color: var(--text-2); font-size: var(--t-13); }
+.settings-nav a { padding: 7px 13px; border-radius: var(--r-control); background: var(--card); color: var(--text-2); font-size: var(--t-13); }
 .settings-nav a:hover { background: var(--raise); color: var(--text); text-decoration: none; }
 .settings { display: grid; gap: 16px; max-width: 920px; }
 .setting {
