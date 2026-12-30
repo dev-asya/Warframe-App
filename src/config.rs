@@ -152,8 +152,8 @@ pub struct Settings {
     pub minimize_to_tray: bool,
     pub riven_overlay_enabled: bool,
     pub riven_overlay_seconds: u32,
-    /// Last resort; read-only, off by default. When on, the inventory is read automatically after
-    /// login and after each mission (see `State::schedule_memscan`).
+    /// Last resort; read-only, off by default. When on, the inventory is read automatically at
+    /// a login and at loading screens (see `services::memscan`).
     pub memory_scan_enabled: bool,
     pub ocr_enabled: bool,
     pub screenshot_tool: ScreenshotTool,

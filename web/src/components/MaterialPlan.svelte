@@ -12,6 +12,7 @@
   import type { MaterialTotal } from "../types/MaterialTotal";
   import type { MaterialTotals } from "../types/MaterialTotals";
   import Art from "./Art.svelte";
+  import ScanToggle from "./ScanToggle.svelte";
   import Seg from "./Seg.svelte";
 
   const plan = loader<MaterialTotals>("tasks/materials", ["catalog", "tasks", "inventory"]);
@@ -60,7 +61,8 @@
       {#if c.need}<span class={c.have != null && c.have < c.need ? "warn-text" : "muted"}>Credits: {c.have == null ? "" : `${fmt(c.have)} / `}{fmt(c.need)}{c.have != null && c.have < c.need ? `, ${fmt(c.need - c.have)} short` : ""}</span>{/if}
     </div>
     <p class="muted material-lead">All tasks added up, so nothing you hold is counted twice. Keep what is listed as covered: a task needs it.</p>
-    {#if !data.inventoryKnown}<p class="callout">No inventory loaded: type in what you hold.</p>{/if}
+    <ScanToggle />
+    {#if !data.inventoryKnown}<p class="callout">No inventory loaded: type in what you hold, or have it read above.</p>{/if}
     {#if data.unranked.length}<p class="callout info">Your rank with {data.unranked.join(", ")} is not read yet, so this counts the first rank. Link your account in Settings to use your own.</p>{/if}
     {#if data.unknown.length}<p class="callout">Not included, because the game data has no recipe for them: {data.unknown.join(", ")}.</p>{/if}
     {#if data.materials.length}

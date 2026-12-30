@@ -199,7 +199,9 @@ build made with `--no-default-features`):
 
 - Read-only, through `/proc/<pid>/mem` on Linux and `ReadProcessMemory` on Windows. Nothing is
   written to or injected into the game.
-- Runs by itself after login and after each mission, never on a timer.
+- Runs by itself at a login and at loading screens (into a mission, back to the ship, a relay, a
+  dojo) and at no other time: not when it is switched on, never on a timer.
+- The switch is on the Farming and Inventory pages and in Settings.
 - Only known inventory fields are kept. Your session token is in the same memory and is thrown
   away without being read.
 - If the system doesn't allow the read, Settings tells you. The app never changes system settings.

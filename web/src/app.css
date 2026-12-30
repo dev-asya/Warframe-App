@@ -1395,6 +1395,7 @@ pre.lines:empty { display: none; }
 
 /* ------------------------------------------------------------------ relics to run */
 .material-plan { margin-top: 24px; }
+.scan-toggle { margin-bottom: 14px; }
 .material-lead { margin: 0 0 10px; font-size: var(--t-13); }
 .material-status { flex: none; font-size: var(--t-13); text-align: right; }
 .material-held { flex: none; display: grid; grid-template-columns: 84px minmax(56px, auto); align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }

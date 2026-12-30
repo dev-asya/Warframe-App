@@ -3,7 +3,7 @@
 //! This mirrors what Overwolf's Warframe plugin (used by AlecaFrame) does: the game already holds
 //! the inventory it downloaded from DE as JSON text; the scan finds that text (anchored on
 //! "LastInventorySync") and copies it out. It never writes to the game and never injects. When
-//! enabled it runs by itself after login and after each mission (`State::schedule_memscan`).
+//! enabled it runs by itself at a login and at loading screens (`services::memscan`).
 //! Whether the system allows the read is decided when the game's memory is opened.
 //!
 //! Digital Extremes' position on third-party tools is "use at your own risk".
@@ -42,11 +42,11 @@ impl std::fmt::Display for ScanError {
             ScanError::NotRunning => f.write_str("Warframe is not running."),
             ScanError::Denied(why) => f.write_str(why),
             ScanError::NotFound { matches: 0 } => f.write_str(
-                "The inventory is not in the game's memory right now; it is read again after the next mission.",
+                "The inventory is not in the game's memory right now; it is read again at the next loading screen.",
             ),
             ScanError::NotFound { matches } => write!(
                 f,
-                "Only fragments of the inventory are in the game's memory ({matches}); it is read again after the next mission."
+                "Only fragments of the inventory are in the game's memory ({matches}); it is read again at the next loading screen."
             ),
             ScanError::Io(e) => write!(f, "Could not read the game's memory: {e}"),
         }

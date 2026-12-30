@@ -11,6 +11,8 @@
   for a resource is on top of what the builds take. Counts can be typed in right there.
 - **Syndicate ranks on the farming board.** Add a syndicate from the search or its details, and
   the board follows what its next rank costs.
+- **A switch for reading the inventory** on the Farming and Inventory pages, with when it was last
+  read. Switching it on asks first, as in Settings.
 - **Relics to run, on the Farming page.** The parts the board's equipment still misses (after what
   you hold and what the foundry is crafting), and every relic that drops one: at each refinement
   you hold, or intact for relics to farm, most likely first, vaulted relics you do not hold last.
@@ -26,6 +28,8 @@
 
 ### Changed
 
+- **The memory scan runs only at a login and at loading screens.** It no longer runs when it is
+  switched on, when the app starts beside a running game, or at a mission's end screen.
 - **The drop tables come from WFCD's repository when drops.warframestat.us does not answer**,
   before the cached copy stands in.
 

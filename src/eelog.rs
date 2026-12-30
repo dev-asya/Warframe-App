@@ -63,9 +63,13 @@ const REWARD_CLOSED: &str = "ProjectionRewardChoice.lua: Relic reward screen shu
 /// game logs "Using cached duviri offers" and lists no picks (EE.log, 2026-11-10).
 const DUVIRI_NEW: &str = "RollDuviriOffers - Generating new Duviri offers";
 const DUVIRI_DONE: &str = "RollDuviriOffers - Duviri Seed:";
-/// Lines that suggest the account state changed on the server.
-pub const SYNC_HINTS: [&str; 4] =
-    ["EndOfMatch.lua: Mission Succeeded", "EndOfMatch.lua: Mission Failed", "ExitLevel", "Inventory updated"];
+/// Lines of a loading screen: a level left, and the next one (a mission, the ship, a relay, a dojo)
+/// complete. The game reads the inventory from the server again on the way, and the text of it is
+/// in memory for a while after. Nothing else asks for a memory scan but a login: no line of a
+/// mission, its end screen or a menu. More than one line, as the game's wording changes.
+///
+/// `1584.849 Game [Info]: Level loader: LS_POST_CREATE -> LS_COMPLETE`
+const LOADING: [&str; 2] = ["ExitLevel", "Level loader: LS_POST_CREATE -> LS_COMPLETE"];
 /// Display names carry a trailing platform glyph from the private-use area (U+E000 for PC).
 /// "Logged in <name>" prints the bare name and every later line the glyph form, so never compare
 /// a log name without stripping it.
@@ -227,7 +231,7 @@ fn line_seconds(line: &str) -> Option<f64> {
 /// What an existing log already says, in order, as the live watcher would have reported it:
 /// logins, explicit ids, id candidates, the local player's mastery badges and the Duviri offers
 /// rolled (timed by the header's clock). Reward screens and
-/// syncs are left out (they are over). The order matters: one game session can log out and in
+/// loading screens are left out (they are over). The order matters: one game session can log out and in
 /// with another account, and everything after a login belongs to that account.
 fn scan_log(path: &Path, end: u64) -> (Vec<LogEvent>, Vec<u8>) {
     const MAX_BYTES: u64 = 64_000_000;
@@ -517,7 +521,8 @@ pub enum LogEvent {
     Duviri(DuviriOffers),
     RewardScreen,
     RewardScreenClosed,
-    Sync,
+    /// A loading screen.
+    Loading,
     /// The log as it was when the watcher found it has been read back.
     Replayed,
     /// The game writes to its log again after a quiet spell (or for the first time): it runs.
@@ -770,9 +775,9 @@ impl LogWatcher {
                 self.reward_active = false;
                 (self.emit)(LogEvent::RewardScreenClosed);
             }
-        } else if SYNC_HINTS.iter().any(|h| line.contains(h)) {
+        } else if LOADING.iter().any(|h| line.contains(h)) {
             self.status().note(line);
-            (self.emit)(LogEvent::Sync);
+            (self.emit)(LogEvent::Loading);
         }
     }
 }
@@ -1015,6 +1020,37 @@ mod tests {
         assert_eq!(DuviriRoll::default().feed(DUVIRI_LOG.lines().nth(3).unwrap()), None);
         assert_eq!(duviri_pick("x /Lotus/A generated as an owned Cave selection for category: x"), None);
         assert_eq!(duviri_pick("x Temp/A generated as an owned Cave selection for category: 3"), None);
+    }
+
+    #[test]
+    fn only_loading_screens_and_logins_ask_for_the_inventory() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&asked);
+        let mut watcher = LogWatcher {
+            path_of: Box::new(|| None),
+            emit: Box::new(move |event| match event {
+                LogEvent::Loading => sink.lock().unwrap().push("loading"),
+                LogEvent::Name(_, true) => sink.lock().unwrap().push("login"),
+                _ => {}
+            }),
+            status: Arc::new(Mutex::new(LogStatus::default())),
+            player: None,
+            reward_active: false,
+            duviri: DuviriRoll::default(),
+        };
+        for line in [
+            "14.454 Sys [Info]: Logged in Tenno",
+            "1583.716 Game [Info]: Level loader: LS_COMPLETE -> LS_PREPARE",
+            "1584.840 Game [Info]: Level loader: LS_CREATE_EX_SAVE -> LS_POST_CREATE",
+            "1584.849 Game [Info]: Level loader: LS_POST_CREATE -> LS_COMPLETE",
+            "1700.000 Script [Info]: EndOfMatch.lua: Mission Succeeded",
+            "1700.100 Script [Info]: EndOfMatch.lua: Mission Failed",
+            "1700.200 Sys [Info]: Inventory updated",
+            "1710.000 Game [Info]: ExitLevel",
+        ] {
+            watcher.handle(line);
+        }
+        assert_eq!(*asked.lock().unwrap(), ["login", "loading", "loading"]);
     }
 
     #[test]

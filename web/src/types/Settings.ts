@@ -19,8 +19,8 @@ hotkey_window: string,
  */
 minimize_to_tray: boolean, riven_overlay_enabled: boolean, riven_overlay_seconds: number, 
 /**
- * Last resort; read-only, off by default. When on, the inventory is read automatically after
- * login and after each mission (see `State::schedule_memscan`).
+ * Last resort; read-only, off by default. When on, the inventory is read automatically at
+ * a login and at loading screens (see `services::memscan`).
  */
 memory_scan_enabled: boolean, ocr_enabled: boolean, screenshot_tool: ScreenshotTool, 
 /**

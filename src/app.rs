@@ -217,7 +217,6 @@ impl App {
                 }
             });
         }
-        self.memscan.at_startup();
         // The first look waits for the log to be read back: an import goes to the account shown.
         self.watch_inventory_file(Duration::from_secs(10));
     }
@@ -289,12 +288,11 @@ impl App {
                 self.accounts.on_login(&name, live, self.log.modified());
                 if live {
                     // The inventory can be overwritten shortly after it arrives.
-                    self.memscan.schedule(Duration::from_secs(3), 2);
+                    self.memscan.schedule(Duration::from_secs(3), true);
                 }
             }
             LogEvent::Replayed => {
                 self.accounts.follow_game(false, self.log.modified());
-                self.memscan.after_replay();
             }
             LogEvent::Account(id, name) => self.accounts.on_account_line(&id, name.as_deref()),
             LogEvent::Candidate(id, sure, line) => self.accounts.on_candidate(id, sure, line),
@@ -302,7 +300,7 @@ impl App {
             LogEvent::Duviri(offers) => self.accounts.on_duviri(offers),
             LogEvent::RewardScreen => self.scans.on_reward_screen(),
             LogEvent::RewardScreenClosed => self.scans.on_reward_screen_closed(),
-            LogEvent::Sync => self.memscan.schedule(Duration::from_secs(3), 2),
+            LogEvent::Loading => self.memscan.schedule(Duration::from_secs(3), true),
             LogEvent::Active => {}
         }
     }

@@ -1,10 +1,9 @@
 <!-- Settings: where the data comes from, and how the app behaves. Every control saves on change;
      a refused value is put back. -->
 <script lang="ts">
-  import Countdown from "../components/Countdown.svelte";
   import GameImg from "../components/GameImg.svelte";
-  import Modal from "../components/Modal.svelte";
   import Page from "../components/Page.svelte";
+  import ScanToggle from "../components/ScanToggle.svelte";
   import { act, pickJson } from "../lib/api";
   import { changed, poll } from "../lib/app.svelte";
   import { ago, fmt, rankText } from "../lib/format";
@@ -28,17 +27,13 @@
   /** Saves one setting; the page's copy follows only once the engine took it. */
   async function save(k: Key, v: unknown, put: (old: unknown) => void) {
     const s = page.data!;
-    if (k === "memory_scan_enabled" && v && !(await askRisk())) {
-      put(s[k]);
-      return;
-    }
     if (!(await act("settings", { [k]: v }))) {
       put(s[k]);
       return;
     }
     (s as Record<Key, unknown>)[k] = v;
     toast("Saved");
-    if (k === "memory_scan_enabled" || k === "minimize_to_tray") await poll();
+    if (k === "minimize_to_tray") await poll();
   }
   function onToggle(k: Key) {
     return (e: Event) => {
@@ -56,14 +51,6 @@
       }
       save(k, numeric ? n : el.value.trim(), (old) => (el.value = String(old)));
     };
-  }
-
-  // Switching the memory scan on goes through this warning first: it can cost the account.
-  let risk = $state<{ resolve: (yes: boolean) => void; agreed: boolean } | null>(null);
-  const askRisk = () => new Promise<boolean>((resolve) => (risk = { resolve, agreed: false }));
-  function answerRisk(yes: boolean) {
-    risk?.resolve(yes);
-    risk = null;
   }
 
   async function installKeys() {
@@ -199,17 +186,8 @@
           {#if m.state === "absent"}
             <p class="muted" style="margin:0">{m.detail || "This build of warframeproject was made without the memory scan."}</p>
           {:else}
-            <p class="muted" style="margin:0 0 6px">Reads the inventory the game has already downloaded (parts, relics, currencies, the foundry) straight from its memory, read-only, and keeps nothing else. It runs by itself after you log in and after each mission, because that is when the game holds the whole inventory. Nothing is sent anywhere. Third-party tools are used at your own risk.</p>
-            {@render toggle(s, "memory_scan_enabled", "Read the inventory from game memory", "Off by default.")}
-            <div class="memscan-box">
-              {#if m.state === "off"}{@render dot("")}<span>Off.</span>
-              {:else if m.state === "unavailable"}{@render dot("warn")}<span>{m.detail || "Not possible on this system."}</span>
-              {:else if m.state === "idle"}{@render dot("")}<span>{m.detail || "Waiting for the game."}{#if m.next}{" "}Next read in <Countdown until={m.next} done="a moment" />.{/if}</span>
-              {:else if m.state === "scanning"}{@render dot("gold")}<span>Reading… {Math.round(m.progress * 100)}%</span>
-              {:else if m.state === "ok"}{@render dot("on")}<span>{#if m.last}Last read {ago(m.last.t)}: {fmt(m.last.stacks)} stacks in {m.last.seconds}s.{/if}{m.detail ? ` ${m.detail}` : ""}{#if m.next}{" "}Next read in <Countdown until={m.next} done="a moment" />.{/if}</span>
-              {:else if m.state === "error"}{@render dot("warn")}<span><span class="warn-text">{m.detail || "Failed."}</span>{#if m.next}{" "}Next read in <Countdown until={m.next} done="a moment" />.{/if}</span>
-              {:else}{@render dot("")}<span>{m.state}</span>{/if}
-            </div>
+            <p class="muted" style="margin:0 0 6px">Reads the inventory the game has already downloaded (parts, relics, currencies, the foundry) straight from its memory, read-only, and keeps nothing else. It runs only when you log in and at loading screens, because that is when the game holds the whole inventory. Nothing is sent anywhere. Third-party tools are used at your own risk.</p>
+            <ScanToggle />
           {/if}
         </div>
 
@@ -266,21 +244,3 @@
     </div>
   {/snippet}
 </Page>
-
-{#if risk}
-  <Modal label="Read this before you turn it on" onclose={() => answerRisk(false)}>
-    <div class="modal-head"><div class="grow"><h2>Read this before you turn it on</h2></div></div>
-    <div class="modal-notes">
-      <p><b>Memory scanning is a big risk.</b> Only turn it on if you know what you are doing: it may lead to a
-        <b>permanent suspension of your Warframe account</b>, and of any account you make after it.</p>
-      <p><b>This is a real warning.</b> It can happen to you.</p>
-      {#if S.os === "windows"}<p>On Windows the read means opening the game with read rights, which the game can see.</p>{/if}
-      <p>Digital Extremes' EULA forbids third-party programs that collect information about the game. You use this
-        entirely at your own risk; nobody can get a suspended account back for you.</p>
-      <label class="row" style="gap:8px;margin:12px 0 4px;cursor:pointer"><input type="checkbox" bind:checked={risk.agreed} />
-        <span>I have read and understand the risks</span></label>
-    </div>
-    <div class="modal-foot"><button type="button" onclick={() => answerRisk(false)}>Cancel</button>
-      <button type="button" class="primary" disabled={!risk.agreed} onclick={() => answerRisk(true)}>Turn it on</button></div>
-  </Modal>
-{/if}
