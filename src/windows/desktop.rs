@@ -156,7 +156,7 @@ impl overlay::Presenter for Overlay {
 type Overlays = overlay::Overlays<Overlay>;
 
 fn next_deadline(o: &Overlays) -> Option<Instant> {
-    [o.strip.hide_at.get(), o.riven.hide_at.get()].into_iter().flatten().min()
+    [o.strip.hide_at.get(), o.riven.hide_at.get(), o.next_tick()].into_iter().flatten().min()
 }
 
 /// The game's window (screen pixels) and the desktop's scale; the primary monitor when the game
@@ -212,11 +212,15 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
     let mut visible = true;
 
     // Made on this thread, so tao's loop hands them their messages.
+    let board_state = Arc::clone(&state);
     let overlays = Overlays {
         strip: Overlay::new(Arc::clone(&state))?,
         riven: Overlay::new(Arc::clone(&state))?,
         state,
         screen: Box::new(screen),
+        pinned: Overlay::new(Arc::clone(&board_state))?,
+        away: compositor::game_in_background,
+        board: overlay::Board::default(),
     };
 
     // `run_return` hands control back to `main` when the loop ends, which then shuts the engine
@@ -260,6 +264,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
                 UiEvent::HideRewards => overlays.hide_rewards(),
                 UiEvent::Riven { result, fresh } => overlays.show_riven(&result, fresh),
                 UiEvent::TestOverlay => overlays.show_test(),
+                UiEvent::Pinned(list) => overlays.show_pinned(list),
                 UiEvent::HideForCapture(ack) => {
                     overlays.hide_all();
                     let _ = ack.send(());
@@ -274,6 +279,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
         let now = Instant::now();
         overlays.strip.expire(now);
         overlays.riven.expire(now);
+        overlays.tick(now);
         if !matches!(*flow, ControlFlow::ExitWithCode(_)) {
             *flow = next_deadline(&overlays).map_or(ControlFlow::Wait, ControlFlow::WaitUntil);
         }

@@ -82,6 +82,7 @@
       <div class="page-head"><div><h1>Farming</h1>
         <p>What you are farming, on one board and saved per account. Click a task for what it needs and where to get it.</p></div>
         <span class="grow"></span>
+        {#if app.state?.desktop && data.tasks.length}<button title="Also with its hotkey (see Settings)" onclick={() => act("pinned/toggle", {}, "Switched the farming board over the game. It hides while another window is in front of the game.")}>Show or hide over the game</button>{/if}
         {#if data.done}<button title="Take every finished task off the board" onclick={clearDone}>Clear done ({data.done})</button>{/if}
       </div>
       <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane, resource or syndicate" bind:value={st.query} /></div>

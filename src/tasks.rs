@@ -152,7 +152,7 @@ fn default_target(t: &Thing) -> i64 {
 }
 
 /// 15000 -> "15,000", as the page writes numbers.
-fn grouped(n: i64) -> String {
+pub(crate) fn grouped(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {

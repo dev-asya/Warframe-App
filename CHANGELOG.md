@@ -14,6 +14,10 @@
   tasks closest to done with what each misses, and what no planet has (relics, clan research,
   Nightwave). What you hold goes to the task closest to done. Where a resource is found is what the
   game's own description says; missing blueprints name the mission that drops them most often.
+- **The farming board over the game.** Ctrl+F7 (or the button on the Farming page) puts up what the
+  tasks closest to done still miss, which are done, and where to go next. It follows the board and
+  the inventory, lets clicks through, and sits at the right or left edge of the game. On Windows it
+  hides while another window is in front of the game.
 - **Syndicate ranks on the farming board.** Add a syndicate from the search or its details, and
   the board follows what its next rank costs.
 - **A switch for reading the inventory** on the Farming and Inventory pages, with when it was last

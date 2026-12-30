@@ -26,6 +26,8 @@ pub enum UiEvent {
         fresh: bool,
     },
     TestOverlay,
+    /// The farming board over the game: put up or brought up to date, or (`None`) taken down.
+    Pinned(Option<Arc<crate::pinned::PinnedList>>),
     /// Hide the overlays before a screenshot, so a scan never reads our own text; acknowledged
     /// on the sender once they are gone.
     HideForCapture(tokio::sync::oneshot::Sender<()>),

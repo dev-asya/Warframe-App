@@ -161,6 +161,12 @@ pub fn run(state: Arc<App>, url: &str, backend: Backend) -> Result<()> {
         tray.borrow_mut().set_enabled(false, false);
         return Ok(());
     }
+    let ticking = Rc::downgrade(&overlays);
+    glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+        let Some(overlays) = ticking.upgrade() else { return glib::ControlFlow::Break };
+        overlays.tick(std::time::Instant::now());
+        glib::ControlFlow::Continue
+    });
     let event_tray = Rc::clone(&tray);
     glib::MainContext::default().spawn_local(async move {
         while let Ok(ev) = rx.recv().await {
@@ -181,6 +187,7 @@ pub fn run(state: Arc<App>, url: &str, backend: Backend) -> Result<()> {
                 UiEvent::HideRewards => overlays.hide_rewards(),
                 UiEvent::Riven { result, fresh } => overlays.show_riven(&result, fresh),
                 UiEvent::TestOverlay => overlays.show_test(),
+                UiEvent::Pinned(list) => overlays.show_pinned(list),
                 UiEvent::HideForCapture(ack) => {
                     overlays.hide_all();
                     let _ = ack.send(());

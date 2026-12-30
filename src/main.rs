@@ -28,6 +28,7 @@ mod net;
 mod notifier;
 mod ocr;
 mod overlay;
+mod pinned;
 mod process;
 mod relics;
 mod rivens;

@@ -163,6 +163,7 @@ Keys: **Ctrl+K** or **/** to search, **1-9** and **0** to switch pages, **Esc** 
 |---|---|---|
 | F9 | Scan the relic reward screen | `curl -s -X POST http://127.0.0.1:8642/api/rewards/scan` |
 | F10 | Grade the riven card on screen | `curl -s -X POST http://127.0.0.1:8642/api/riven/scan` |
+| Ctrl+F7 | Show or hide the farming board over the game | `curl -s -X POST http://127.0.0.1:8642/api/pinned/toggle` |
 
 The reward screen is also read automatically. The game's log says when one opens, and the app
 then watches the screen until the cards turn over: the log itself reaches the disk in batches,

@@ -10,17 +10,30 @@ mod panels;
 
 use tiny_skia::Pixmap;
 
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::app::App;
 use crate::compositor::Rect;
-use crate::config::PanelPosition;
+use crate::config::{PanelPosition, PinnedSide};
 use crate::ocr::{reward, riven};
+use crate::pinned::PinnedList;
 use crate::services::scans::{RewardResult, RivenResult};
 
 /// Text drawn at less than this many pixels per unit is unreadable: the panels then grow away
 /// from the cards instead (in pixels of a display at 100%).
 const MIN_TEXT_UNIT: f64 = 0.75;
+
+/// The farming board's width, and its distance from the edge of the game.
+const PINNED_W: f64 = 250.0;
+const PINNED_MARGIN: f64 = 14.0;
+/// The board has no time of its own: it stays until it is taken down.
+const STAY: u32 = 30 * 24 * 3600;
+/// A screenshot is taken well within this after the overlays were hidden for it.
+const AFTER_CAPTURE: Duration = Duration::from_secs(3);
+/// How often to look whether the game is still in front while the board is up.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// Keeps a `width` x `height` box at (`x`, `y`) inside the game.
 fn fit(game: Rect, width: i32, height: i32, x: i32, y: i32) -> Rect {
@@ -77,13 +90,27 @@ pub trait Presenter {
     fn hide(&self);
 }
 
-/// The two overlays and when they show, the same on every platform. `screen` says where the
+/// The overlays and when they show, the same on every platform. `screen` says where the
 /// game is, for an interface scale.
 pub struct Overlays<P: Presenter> {
     pub state: Arc<App>,
     pub strip: P,
     pub riven: P,
     pub screen: Box<dyn Fn(f64) -> Screen>,
+    pub pinned: P,
+    /// The game runs, but another window is in front of it.
+    pub away: fn() -> bool,
+    pub board: Board,
+}
+
+/// The farming board while it is up, seen or not.
+#[derive(Default)]
+pub struct Board {
+    list: RefCell<Option<Arc<PinnedList>>>,
+    /// Hidden for a screenshot until then.
+    back_at: Cell<Option<Instant>>,
+    /// When to look next.
+    look_at: Cell<Option<Instant>>,
 }
 
 impl<P: Presenter> Overlays<P> {
@@ -139,9 +166,64 @@ impl<P: Presenter> Overlays<P> {
         self.strip.hide();
     }
 
+    /// Takes everything down for a screenshot. The farming board comes back by itself (`tick`).
     pub fn hide_all(&self) {
         self.strip.hide();
         self.riven.hide();
+        self.pinned.hide();
+        if self.board.list.borrow().is_some() {
+            let back = Instant::now() + AFTER_CAPTURE;
+            self.board.back_at.set(Some(back));
+            self.board.look_at.set(Some(back));
+        }
+    }
+
+    /// The farming board: up and brought up to date, or taken down.
+    pub fn show_pinned(&self, list: Option<Arc<PinnedList>>) {
+        let gone = list.is_none();
+        *self.board.list.borrow_mut() = list;
+        if gone {
+            self.board.back_at.set(None);
+            self.board.look_at.set(None);
+            self.pinned.hide();
+            return;
+        }
+        // Hidden for a screenshot, it comes back with the new list.
+        if self.board.back_at.get().is_none() {
+            if self.pinned.visible() {
+                self.draw_pinned(|p, drawn| p.update(drawn));
+            }
+            self.look(Instant::now());
+        }
+    }
+
+    /// When `tick` wants to be called next; `None` while the board is not up.
+    #[cfg_attr(unix, allow(dead_code))]
+    pub fn next_tick(&self) -> Option<Instant> {
+        self.board.look_at.get()
+    }
+
+    /// Hides the board while another window is in front of the game, and brings it back.
+    pub fn tick(&self, now: Instant) {
+        if self.board.look_at.get().is_some_and(|t| now >= t) {
+            self.board.back_at.set(None);
+            self.look(now);
+        }
+    }
+
+    fn look(&self, now: Instant) {
+        self.board.look_at.set(Some(now + LOOK));
+        if (self.away)() {
+            self.pinned.hide();
+        } else if !self.pinned.visible() {
+            self.draw_pinned(|p, drawn| p.show(drawn, STAY));
+        }
+    }
+
+    fn draw_pinned(&self, put: impl Fn(&P, &Drawn)) {
+        if let Some(list) = self.board.list.borrow().as_ref() {
+            put(&self.pinned, &pinned(list, (self.screen)(self.ui_scale()), self.state.settings().pinned_side));
+        }
     }
 }
 
@@ -195,6 +277,24 @@ pub fn riven(r: &RivenResult, screen: Screen) -> Drawn {
     let x = (game.x as f64 + game.width as f64 / 2.0 + (riven::CARD_HALF_W + riven::PANEL_GAP) * u).round() as i32;
     let y = (game.y as f64 + game.height as f64 / 2.0 - riven::PANEL_TOP * u).round() as i32;
     Drawn { rect: fit(game, width.round() as i32, height, x, y), pixels, scale: display }
+}
+
+/// The farming board at an edge of the game, halfway up: clear of the minimap, the health and the
+/// abilities in the corners, and of the reward and riven cards in the middle.
+pub fn pinned(list: &PinnedList, screen: Screen, side: PinnedSide) -> Drawn {
+    let Screen { game, display, .. } = screen;
+    let (_, text_u) = screen.units();
+    let width = (PINNED_W * text_u).min(game.width.max(1) as f64);
+    let max_height = (game.height.max(1) as f64 * display).round() as u32;
+    let pixels = panels::pinned(list, (width * display).round() as u32, max_height, (text_u * display) as f32);
+    let height = (pixels.height() as f64 / display).round() as i32;
+    let margin = PINNED_MARGIN * text_u;
+    let x = match side {
+        PinnedSide::Left => game.x as f64 + margin,
+        PinnedSide::Right => (game.x + game.width) as f64 - margin - width,
+    };
+    let y = game.y + (game.height - height) / 2;
+    Drawn { rect: fit(game, width.round() as i32, height, x.round() as i32, y), pixels, scale: display }
 }
 
 /// How the panels look with made-up values, for the screenshots and the tests.
@@ -291,6 +391,24 @@ mod tests {
         assert!(d.rect.x + d.rect.width <= 1920 && d.rect.height > 40, "{:?}", d.rect);
     }
 
+    #[test]
+    fn the_farming_board_sits_at_its_edge_clear_of_the_cards() {
+        for (w, h) in [(1920, 1080), (2560, 1440), (3440, 1440)] {
+            let game = Rect { x: 100, y: 50, width: w, height: h };
+            let list = crate::pinned::sample();
+            let right = pinned(&list, at(game, 1.0, 1.0), PinnedSide::Right);
+            let left = pinned(&list, at(game, 1.0, 1.0), PinnedSide::Left);
+            assert!(right.rect.x + right.rect.width < game.x + game.width && left.rect.x > game.x);
+            assert_eq!(right.pixels.height() as i32, right.rect.height, "drawn whole");
+            assert!(right.rect.height < h * 2 / 3, "{:?}", right.rect);
+            let cards = rewards(&RewardResult::sample(1.0), at(game, 1.0, 1.0), false).rect;
+            assert!(cards.x + cards.width < right.rect.x && left.rect.x + left.rect.width < cards.x);
+        }
+        let say = PinnedList { message: Some("Nothing is pinned yet."), ..Default::default() };
+        let small = Rect { x: 0, y: 0, width: 200, height: 40 };
+        assert!(ink(&pinned(&say, at(small, 1.0, 1.0), PinnedSide::Right).pixels) > 0);
+    }
+
     /// `WFP_OVERLAY_SHOTS=dir cargo test overlay -- --ignored` writes the panels as PNGs to look at.
     #[test]
     #[ignore]
@@ -310,6 +428,10 @@ mod tests {
         };
         rewards(&msg, at(game, 1.0, 0.85), false).pixels.save_png(dir.join("message.png")).unwrap();
         riven(&panels::sample_riven(), at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven.png")).unwrap();
+        pinned(&crate::pinned::sample(), at(game, 1.0, 0.85), PinnedSide::Right)
+            .pixels
+            .save_png(dir.join("pinned.png"))
+            .unwrap();
         // Narrow: a 150% desktop at a 70% interface, panels above the cards.
         let wide =
             Screen { game: Rect { x: 0, y: 0, width: 1920, height: 1080 }, display: 1.0, dpi: 1.5, ui_scale: 0.7 };

@@ -200,13 +200,14 @@
           {@render toggle(s, "notify", "Every reward screen", "The overlay already shows the prices; this adds a desktop notification.")}
         </div>
 
-        <div class="card" id="sec-overlays"><div class="card-head"><h2>Reward screen and riven overlays</h2></div>
+        <div class="card" id="sec-overlays"><div class="card-head"><h2>Overlays</h2></div>
           {@render toggle(s, "ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
           {@render toggle(s, "overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
           {@render select(s, "overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}
           {@render number(s, "overlay_seconds", "Take the prices down at the latest after", "Seconds. They normally go with the reward screen.", 3, 120)}
           {@render toggle(s, "riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
           {@render number(s, "riven_overlay_seconds", "Hide the riven panel after", "Seconds.", 3, 300)}
+          {@render select(s, "pinned_side", "Farming board over the game", "What your tasks still miss, put up and taken down with the hotkey below or from the Farming page.", [["right", "At the right edge"], ["left", "At the left edge"]])}
           {#if linux}
             {@render select(s, "overlay_backend", "Keep overlays above the game with", "Takes effect after a restart.", [["auto", "Automatic"], ["layer-shell", "Layer shell (Hyprland, Sway, KDE)"], ["x11", "X11 window (GNOME, X11 sessions)"]])}
             {@render select(s, "screenshot_tool", "Screenshot tool", "", [["auto", "Automatic" + (tools.screenshot ? ` (${tools.screenshot})` : "")], ["grim", "grim (Hyprland, Sway)"], ["spectacle", "Spectacle (KDE)"], ["gnome-screenshot", "GNOME Screenshot"], ["maim", "maim (X11)"], ["scrot", "scrot (X11)"], ["import", "ImageMagick import (X11)"]])}
@@ -223,6 +224,7 @@
           {@render text(s, "hotkey_window", "Show or hide the window", "Toggles the window between the tray and your screen. Clear to disable.", "")}
           {@render text(s, "hotkey_rewards", "Read the reward screen", "", "")}
           {@render text(s, "hotkey_riven", "Grade the riven on screen", "", "")}
+          {@render text(s, "hotkey_pinned", "Show or hide the farming board over the game", "Clear to disable.", "")}
           <div class="row" style="margin-top:12px"><button onclick={installKeys}>{linux ? "Install hotkeys" : "Register hotkeys"}</button><span class="muted" style="font-size:13px">{keys.data?.note ?? ""}</span></div>
           <pre class="lines">{(keys.data?.lines ?? []).join("\n")}</pre>
         </div>

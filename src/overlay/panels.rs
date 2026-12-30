@@ -4,6 +4,7 @@
 use tiny_skia::Pixmap;
 
 use super::canvas::{self, Canvas, Colour, Face, Style};
+use crate::pinned::PinnedList;
 use crate::rivens::Graded;
 use crate::services::scans::{RewardItem, RewardResult, RivenResult};
 
@@ -407,6 +408,75 @@ fn prices(c: &mut Canvas, r: &RivenResult, x: f32, y: f32, w: f32, u: f32) -> f3
         line(c, &mut y, &sold);
     }
     y - 3.0 * u
+}
+
+// ---------------------------------------------------------------- the farming board
+
+/// The farming board, `width` pixels wide and as tall as what it shows, cut at `max_height`.
+pub fn pinned(l: &PinnedList, width: u32, max_height: u32, u: f32) -> Pixmap {
+    let height = pinned_into(&mut Canvas::measure(), l, width as f32, None, u).min(max_height as f32);
+    let mut c = Canvas::new(width, height.ceil() as u32);
+    pinned_into(&mut c, l, width as f32, Some(height), u);
+    c.pixmap
+}
+
+/// Draws the board `w` wide (the background only when its `height` is known); its height.
+fn pinned_into(c: &mut Canvas, l: &PinnedList, w: f32, height: Option<f32>, u: f32) -> f32 {
+    if let Some(h) = height {
+        c.fill(0.0, 0.0, w, h, 5.0 * u, PANEL);
+        c.outline(0.0, 0.0, w, h, 5.0 * u, EDGE);
+    }
+    let pad = 9.0 * u;
+    let x = 1.0 + pad;
+    let iw = w - 2.0 - 2.0 * pad;
+    let gap = 6.0 * u;
+    let mut y = 1.0 + pad;
+
+    let title = Style::new(Face::Display, 16.0 * u, WEAPON);
+    let name = Style::new(Face::Label, 14.5 * u, NAME);
+    let text = Style::new(Face::Text, 13.0 * u, MUTED);
+    let count = Style::new(Face::TextBold, 13.0 * u, STAT);
+    let line = |c: &mut Canvas, y: &mut f32, style: Style, t: &str| {
+        c.text(style, x, *y + style.ascent(), &style.fit(t, iw));
+        *y += style.line();
+    };
+    line(c, &mut y, title, "Farming board");
+    if let Some(message) = l.message {
+        for t in text.wrap(message, iw) {
+            line(c, &mut y, text, &t);
+        }
+        return y + pad + 1.0;
+    }
+    for g in &l.goals {
+        y = rule(c, x, y + gap, iw, u);
+        line(c, &mut y, name, &g.name);
+        for m in &g.missing {
+            let n = crate::tasks::grouped(m.count);
+            let n_w = count.width(&n);
+            c.text(text, x, y + text.ascent(), &text.fit(&m.name, iw - n_w - 8.0 * u));
+            c.text(count, x + iw - n_w, y + text.ascent(), &n);
+            y += text.line();
+        }
+        if g.more > 0 {
+            line(c, &mut y, text, &format!("and {} more", g.more));
+        }
+    }
+    if l.more > 0 {
+        y += gap;
+        line(c, &mut y, text, &format!("{} more on the board", l.more));
+    }
+    if !l.ready.is_empty() {
+        y = rule(c, x, y + gap, iw, u);
+        line(c, &mut y, Style::new(Face::TextBold, 13.0 * u, NEEDED), &format!("Done: {}", l.ready.join(", ")));
+    }
+    if let Some(n) = &l.next {
+        y = rule(c, x, y + gap, iw, u);
+        line(c, &mut y, Style::new(Face::Label, 14.5 * u, NOW), &format!("Farm next: {}", n.place));
+        for t in text.wrap(&n.items.join(", "), iw) {
+            line(c, &mut y, text, &t);
+        }
+    }
+    y + pad + 1.0
 }
 
 /// A riven as a scan reads one, for the tests and the screenshots.

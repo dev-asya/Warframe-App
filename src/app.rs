@@ -13,14 +13,14 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::bus::Bus;
+use crate::bus::{Bus, Message, Topic};
 use crate::config::Settings;
 use crate::db::{Db, Legacy};
 use crate::difflib::py_round;
@@ -43,7 +43,7 @@ use crate::views::{
     Collection, Detail, DetailAnswer, MasteryProgress, PendingBuild, PinnedRow, RelicPick, TaskRef, TradeRow,
 };
 use crate::watch::Wakeups;
-use crate::{UserError, compositor, net, now, ocr, standing, tasks, update, world};
+use crate::{UserError, compositor, net, now, ocr, pinned, standing, tasks, update, world};
 
 /// What the summary says about the helper programs is looked up again after this long.
 const TOOLS_MAX_AGE: f64 = 30.0;
@@ -75,6 +75,8 @@ pub struct App {
     tools: Mutex<(f64, Option<ToolsView>)>,
     /// The watched inventory file and the token that stops its watcher.
     inventory_watch: Mutex<Option<CancellationToken>>,
+    /// Ends keeping the farming board over the game up to date; none while it is not up.
+    pinned: Mutex<Option<CancellationToken>>,
     /// When this run of the app started: the reward session counts from here.
     started: f64,
     /// The port the API listens on in this run (a changed setting takes effect at the next start).
@@ -158,6 +160,7 @@ impl App {
             update: Mutex::new(None),
             tools: Mutex::new((f64::NEG_INFINITY, None)),
             inventory_watch: Mutex::new(None),
+            pinned: Mutex::new(None),
             started: now(),
             port,
         }))
@@ -706,6 +709,59 @@ impl App {
         Ok(())
     }
 
+    /// Puts the farming board up over the game, or takes it down. While it is up it follows the
+    /// board and the inventory.
+    pub fn toggle_pinned(self: &Arc<Self>) -> Result<()> {
+        if !self.shell.present() {
+            return Err(UserError::new("The overlay only exists in the desktop app.").into());
+        }
+        let mut up = lock(&self.pinned);
+        if let Some(stop) = up.take() {
+            stop.cancel();
+            self.shell.send(UiEvent::Pinned(None));
+            return Ok(());
+        }
+        let stop = self.stop.child_token();
+        *up = Some(stop.clone());
+        // Listening only while it is up: the summary is computed only while somebody listens.
+        let changes = self.bus.subscribe();
+        self.runtime.spawn(Arc::clone(self).keep_pinned(changes, stop));
+        Ok(())
+    }
+
+    async fn keep_pinned(self: Arc<Self>, mut changes: broadcast::Receiver<Arc<Message>>, stop: CancellationToken) {
+        let mut shown = None;
+        loop {
+            let me = Arc::clone(&self);
+            let Ok(list) = blocking(move || pinned::list(&me.accounts.view())).await else { return };
+            if shown.as_ref() != Some(&list) {
+                let up = lock(&self.pinned);
+                // Taken down while this was worked out: it must not come back.
+                if stop.is_cancelled() {
+                    return;
+                }
+                self.shell.send(UiEvent::Pinned(Some(Arc::new(list.clone()))));
+                drop(up);
+                shown = Some(list);
+            }
+            loop {
+                let change = tokio::select! {
+                    _ = stop.cancelled() => return,
+                    change = changes.recv() => change,
+                };
+                match change {
+                    Ok(m) if matches!(m.topic, Topic::Tasks | Topic::Inventory | Topic::Catalog | Topic::Account) => {
+                        break;
+                    }
+                    Ok(_) => {}
+                    // Fell behind: look again.
+                    Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        }
+    }
+
     /// Scans the reward screen without waiting for it (the tray's menu, from any thread).
     pub fn scan_rewards_later(self: &Arc<Self>) {
         let scans = Arc::clone(&self.scans);
@@ -723,10 +779,16 @@ impl App {
     /// The port hotkeys call and the keys. The compositor's binds are kept in its config and
     /// outlive this run, so they call the port of the settings (which the next start binds); the
     /// keys Windows lends the app last only this run, so they call the port bound now.
-    fn hotkey_keys(&self) -> (u16, [(String, &'static str); 3]) {
+    fn hotkey_keys(&self) -> (u16, [(String, &'static str); 4]) {
         let s = self.settings.get();
         let port = if cfg!(windows) { self.port } else { s.port };
-        (port, [(s.hotkey_rewards, "rewards/scan"), (s.hotkey_riven, "riven/scan"), (s.hotkey_window, "window/toggle")])
+        let keys = [
+            (s.hotkey_rewards, "rewards/scan"),
+            (s.hotkey_riven, "riven/scan"),
+            (s.hotkey_window, "window/toggle"),
+            (s.hotkey_pinned, "pinned/toggle"),
+        ];
+        (port, keys)
     }
 
     pub fn hotkeys(&self) -> Hotkeys {
