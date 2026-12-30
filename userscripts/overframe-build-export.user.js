@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Overframe Build Export
 // @namespace    https://github.com/dev-asya/Warframe-App
-// @version      1.2.0
+// @version      1.2.1
 // @description  Adds an "Export build" button to Overframe build pages that copies the build's mods, arcanes, archon shards and Helminth ability.
 // @match        https://overframe.gg/*
 // @match        https://www.overframe.gg/*
@@ -407,7 +407,7 @@
     }
     const cards = ['[class*="Mod_container__"]', '[class*="ArcaneMod_arcaneMod__"]'].map((c) => document.querySelector(c));
     return [
-      `Overframe Build Export 1.2.0, build ${buildId()}`,
+      `Overframe Build Export 1.2.1, build ${buildId()}`,
       `Found: ${upgrades.map((u) => `${u.name} [${u.rank ?? "?"}]`).join(", ") || "none"}`,
       `Extras: ${extras.join("; ") || "none"}`,
       `Filled slots: ${slots ? JSON.stringify(slots.map((s) => [s.slot_id, s.mod, s.rank])) : "not known"}`,
@@ -494,13 +494,18 @@
       ...[...shards.counts].map(([name, n]) => `Archon shard: ${n} x ${name}`),
       ...shards.bonuses.map((b) => `Shard bonus: ${b}`),
     ];
-    const list = [...upgrades.map((u) => (u.rank === null ? u.name : `${u.name}, rank ${u.rank}`)), ...extras];
+    const list = [...extras, ...upgrades.map((u) => (u.rank === null ? u.name : `${u.name}, rank ${u.rank}`))];
     const lost = missed(data, helminth, shards);
     const warning = lost.length ? ` The build also has ${lost.join(" and ")} this could not read.` : "";
     const copy = () => GM_setClipboard([address, ...lines, ...extras].join("\n"), "text/plain");
+    const copyButton = button("Copy build", (e) => {
+      copy();
+      e.target.textContent = "Copied";
+      setTimeout(() => (e.target.textContent = "Copy build"), 1500);
+    }, true);
     const copied = () =>
-      answer("Build copied", `${count(upgrades.length)}. Paste it on the Builds page.${warning}`, list, [help]);
-    const help = button("Copy report", (e) => {
+      answer("Build copied", `${count(upgrades.length)}. Paste it on the Builds page.${warning}`, list, [copyButton, help]);
+    const help = button("Report a problem", (e) => {
       GM_setClipboard(report(upgrades, slots, extras), "text/plain");
       e.target.textContent = "Report copied";
     });
@@ -528,7 +533,7 @@
           ? "The page does not say how many mods the build has, so check this list against it."
           : `The page's data lists ${count(expected)}, but this found ${upgrades.length}. Check the list against the page.`;
     answer("Not copied yet", why + warning, list, [
-      button("Copy anyway", () => {
+      button("Copy build", () => {
         copy();
         copied();
       }, true),
