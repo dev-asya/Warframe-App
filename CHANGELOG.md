@@ -35,6 +35,11 @@
 - **Duviri picks on your farming board** are marked on the World page, with a link to the task.
 - **Copy a relic's name** from its details, to paste into the game's relic search.
 
+- **Sorting on the Foundry page**: by ingredient progress (blueprint, parts and resources, shown on
+  each card), name or mastery rank required, in either direction.
+- **More builds on the Foundry page** that the item data has no recipe for: fish trophies, quest
+  and assassination keys, the Ascaris Negator and others, from the game's own recipes.
+
 ### Changed
 
 - **The memory scan runs only at a login and at loading screens.** It no longer runs when it is
@@ -44,6 +49,12 @@
 
 ### Fixed
 
+- **76 pieces of equipment took their blueprint for a resource**, and 75 of them were missing from
+  the Foundry page: Ack & Brunt, Ignis, Opticor, Nukor, Helios and other clan research, Grineer,
+  Corpus and Infested gear, and Zaw, Kitgun and K-Drive parts. Vinquibus counted as ready to build
+  without its blueprint.
+- **The Foundry page stopped at 300 items** without saying so; it now has a button for more, and
+  says when the filters hide what a search finds.
 - **Omnia fissures no longer count as taking Requiem relics.** They take Lith, Meso, Neo and Axi
   relics only. The Relics page and relic details said a Requiem relic could be cracked while an
   Omnia fissure was up, and the Fissures page counted and picked Requiem relics for Omnia

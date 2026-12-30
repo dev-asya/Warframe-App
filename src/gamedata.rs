@@ -4,7 +4,7 @@
 //! Nothing here touches the game: the files are downloaded (GitHub, DE's export server, browse.wf
 //! for the arbitration schedule) and cached.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -274,8 +274,11 @@ pub struct Catalog {
     pub loaded_at: Option<f64>,
 }
 
+/// The address of a picture: WFCD's by file name, any other as it is.
 pub fn image_url(image: Option<&str>) -> Option<String> {
-    image.filter(|s| !s.is_empty()).map(|s| format!("{IMG_URL}{s}"))
+    image
+        .filter(|s| !s.is_empty())
+        .map(|s| if s.starts_with("https://") { s.to_string() } else { format!("{IMG_URL}{s}") })
 }
 
 /// Everything the catalog is built from, as downloaded (or read from the cache).
@@ -487,8 +490,68 @@ pub fn build_prepared(p: &Prepared) -> Catalog {
         catalog.inventory = crate::inventory::index(&exports, p.files.get("ExportRecipes"), dict);
         catalog.found_in = p.held.get("ExportResources.json").map(|r| found_in(r, dict)).unwrap_or_default();
     }
+    if let Some(recipes) = p.files.get("ExportRecipes") {
+        let more = unlisted_crafts(&catalog, recipes);
+        catalog.crafts.extend(more);
+        catalog.crafts.sort_by(|a, b| (&a.kind, &a.name).cmp(&(&b.kind, &b.name)));
+    }
     catalog.loaded_at = Some(now());
     catalog
+}
+
+/// Foundry builds WFCD lists no components for: fish trophies, quest and assassination keys, the
+/// Ascaris Negator. The game's recipes have them, and its other exports their names. Left out are
+/// recipes the game hides (Helminth, incubation, Incarnon), parts shown with what they build, and
+/// what no export names (helmets, operator clothing).
+fn unlisted_crafts(cat: &Catalog, recipes: &Value) -> Vec<Craft> {
+    let mut listed: HashSet<&str> = cat.crafts.iter().map(|c| c.uid.as_str()).collect();
+    let consumed: HashSet<&str> =
+        cat.part_recipes.values().flat_map(|r| &r.ingredients).map(|n| n.uid.as_str()).collect();
+    let image = |uid: &str| {
+        cat.lookup
+            .get(uid)
+            .and_then(|l| l.image.clone())
+            .or_else(|| cat.inventory.get(uid).and_then(|e| e.icon.clone()))
+    };
+    let mut blueprints: Vec<&String> = cat.part_recipes.keys().collect();
+    blueprints.sort();
+    let mut out = Vec::new();
+    for blueprint in blueprints {
+        let raw = &recipes[blueprint.as_str()];
+        if truthy(&raw["hidden"]) || truthy(&raw["excludeFromCodex"]) {
+            continue;
+        }
+        let recipe = &cat.part_recipes[blueprint];
+        let uid = recipe.result.as_str();
+        if cat.items.contains_key(uid) || cat.part_alias.contains_key(uid) || consumed.contains(uid) {
+            continue;
+        }
+        let Some(entry) = cat.inventory.get(uid) else { continue };
+        let Some(name) = entry.name.clone().filter(|_| !entry.hidden) else { continue };
+        if !listed.insert(uid) {
+            continue;
+        }
+        let mut needs =
+            vec![CraftNeed { uid: blueprint.clone(), name: "Blueprint".to_string(), count: 1, image: image(uid) }];
+        needs.extend(recipe.ingredients.iter().map(|n| CraftNeed {
+            name: match cat.names.get(&n.uid) {
+                Some(name) => name.clone(),
+                None => cat.inventory.get(&n.uid).and_then(|e| e.name.clone()).unwrap_or_else(|| n.name.clone()),
+            },
+            image: image(&n.uid),
+            ..n.clone()
+        }));
+        out.push(Craft {
+            uid: uid.to_string(),
+            name,
+            kind: entry.kind.to_string(),
+            image: image(uid),
+            mastery_req: 0,
+            quantity: recipe.quantity,
+            needs,
+        });
+    }
+    out
 }
 
 /// Fills in the drop tables WFCD's relics lack, from the game's export and DE's drop tables (see
@@ -1049,6 +1112,13 @@ pub fn alt_uid(uid: &str) -> Option<String> {
     None
 }
 
+/// Whether a component is a blueprint or crafted part rather than a resource. Most blueprints
+/// live under "/Recipes/", but those of clan research and of much Grineer, Corpus and Infested
+/// gear sit beside the weapon ("/Lotus/Weapons/ClanTech/Chemical/RegorAxeShieldBlueprint").
+fn is_part(uid: &str, recipes: &HashMap<String, PartRecipe>) -> bool {
+    uid.contains("/Recipes/") || uid.ends_with("Blueprint") || recipes.contains_key(uid)
+}
+
 fn str_of(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
@@ -1283,7 +1353,7 @@ pub fn build(raw: &IndexMap<String, Value>) -> Catalog {
     for (uid, comps) in &raw_components {
         let blueprints: Vec<&str> = comps
             .keys()
-            .filter(|c| c.contains("/Recipes/"))
+            .filter(|c| is_part(c, &part_recipes))
             .filter_map(|c| c.rsplit('/').next().and_then(|leaf| leaf.strip_suffix("Blueprint")))
             .collect();
         // The only blueprint is the item's own; among several, the one that names no slot.
@@ -1312,7 +1382,7 @@ pub fn build(raw: &IndexMap<String, Value>) -> Catalog {
                 comps.push(Component { name: other.name.clone(), uid: cuid, count, kind: ComponentKind::Item });
                 continue;
             }
-            if !cuid.contains("/Recipes/") {
+            if !is_part(&cuid, &part_recipes) {
                 let name = names.get(&cuid).cloned().unwrap_or_else(|| camel_name(&cuid));
                 comps.push(Component { uid: cuid, count, kind: ComponentKind::Resource, name });
                 continue;
@@ -1943,6 +2013,50 @@ mod tests {
         );
         assert_eq!(names("/Lotus/Weapons/Tenno/Rifle/Rifle"), ["Braton Blueprint"]);
         assert_eq!(names("/Lotus/Weapons/Grineer/Pistols/HandShotgun"), ["Brakk Barrel"]);
+    }
+
+    #[test]
+    fn a_blueprint_beside_its_weapon_is_a_part() {
+        let bp = "/Lotus/Weapons/ClanTech/Chemical/RegorAxeShieldBlueprint";
+        let c = build(&raw(&[(
+            "Melee",
+            json!([{"uniqueName": "/Lotus/Weapons/Grineer/Melee/RegorAxeShield", "name": "Ack & Brunt", "masterable": true,
+                    "components": [{"uniqueName": bp, "itemCount": 1},
+                                   {"uniqueName": "/Lotus/Types/Items/MiscItems/Salvage", "itemCount": 7500}]}]),
+        )]));
+        let comps = &c.items["/Lotus/Weapons/Grineer/Melee/RegorAxeShield"].components;
+        assert_eq!((comps[0].kind, comps[0].name.as_str()), (ComponentKind::Part, "Ack & Brunt Blueprint"));
+        assert_eq!(comps[1].kind, ComponentKind::Resource);
+        assert!(c.parts.contains_key(bp));
+        assert!(!c.resources.contains_key(bp));
+    }
+
+    #[test]
+    fn builds_wfcd_lists_no_recipe_for_come_from_the_games_recipes() {
+        let recipe = |result: &str, needs: Value| json!({"resultType": result, "num": 1, "ingredients": needs});
+        let mut hidden = recipe("/Incarnon", json!([]));
+        hidden["hidden"] = json!(true);
+        let files = raw(&[(
+            "ExportRecipes",
+            json!({"/TrophyBlueprint": recipe("/Trophy", json!([{"ItemType": "/Scale", "ItemCount": 3}])),
+                   "/TrophyBlueprint2": recipe("/Trophy", json!([])),
+                   "/ScaleBlueprint": recipe("/Scale", json!([])),
+                   "/IncarnonBlueprint": hidden,
+                   "/HelmetBlueprint": recipe("/Helmet", json!([]))}),
+        )]);
+        let named = json!({"/Trophy": {"name": "/L/T", "icon": "/Lotus/Interface/T.png"}, "/Scale": {"name": "/L/S"},
+                           "/Incarnon": {"name": "/L/I"}});
+        let c = build_prepared(&Prepared {
+            files,
+            dict: Some(json!({"/L/T": "Norg Trophy", "/L/S": "Norg Scale", "/L/I": "Genesis"})),
+            held: IndexMap::from([("ExportResources.json".to_string(), named)]),
+            ..Prepared::default()
+        });
+        let names: Vec<&str> = c.crafts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Norg Trophy"], "once; no hidden recipe, no ingredient, nothing without a name");
+        let needs: Vec<(&str, i64)> = c.crafts[0].needs.iter().map(|n| (n.name.as_str(), n.count)).collect();
+        assert_eq!(needs, [("Blueprint", 1), ("Norg Scale", 3)]);
+        assert_eq!(image_url(c.crafts[0].image.as_deref()).as_deref(), Some("https://browse.wf/Lotus/Interface/T.png"));
     }
 
     #[test]
