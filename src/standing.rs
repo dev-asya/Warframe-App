@@ -97,6 +97,8 @@ pub struct Syndicate {
     pub icon: Option<String>,
     /// "#rrggbb", the syndicate's own colour.
     pub colour: Option<String>,
+    /// The game's own line about it.
+    pub description: Option<String>,
     pub kind: Kind,
     /// The daily pool it counts against, by the name the profile gives it
     /// ("DailyAffiliationCetus"); `None` when its standing has no daily limit.
@@ -220,6 +222,7 @@ pub fn build(export: &Value, dict: &Value) -> Syndicates {
                 .unwrap_or_else(|| gamedata::camel_name(tag).trim_end_matches(" Syndicate").to_string()),
             icon: s["icon"].as_str().map(|p| format!("{GAME_FILES}{p}")),
             colour: colour(&s["colour"]),
+            description: s["description"].as_str().and_then(|k| dict[k].as_str()).map(str::to_string),
             kind,
             pool: s["dailyLimitBin"].as_str().and_then(pool_name),
             ranks,
@@ -377,6 +380,195 @@ pub fn climb<'a>(view: &'a View, tag: &str) -> Option<Climb<'a>> {
     })
 }
 
+/// How far the next rank is within reach. A rank-up takes a full standing bar, the items and the
+/// credits, and the game asks for all of them at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum Readiness {
+    /// Everything is there: standing, items and credits.
+    Ready,
+    /// The standing is full, but items or credits are short.
+    StandingOnly,
+    /// The standing is full, but no inventory has been read, so the items are not known.
+    ItemsUnknown,
+    /// Items and credits are held, but the standing is not full yet.
+    ItemsOnly,
+    /// Neither the standing nor all the items, or no rank-up to buy.
+    Not,
+}
+
+fn readiness(at_cap: bool, next: Option<&NextRank>) -> Readiness {
+    let Some(next) = next else { return Readiness::Not };
+    // Credits that were never read do not hold a rank back; items that were not read do.
+    let short = next.items.iter().any(|i| i.known && i.have < i.count)
+        || next.credits_held.is_some_and(|held| held < next.credits);
+    let unread = next.items.iter().any(|i| !i.known);
+    match (at_cap, short, unread) {
+        (true, true, _) => Readiness::StandingOnly,
+        (true, false, true) => Readiness::ItemsUnknown,
+        (true, false, false) => Readiness::Ready,
+        (false, false, false) if !next.items.is_empty() => Readiness::ItemsOnly,
+        (false, ..) => Readiness::Not,
+    }
+}
+
+/// Who a syndicate is and how to reach it. The game's files hold only a line of flavour, so these
+/// are written here, checked against wiki.warframe.com in December 2026.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct About {
+    pub bio: String,
+    /// Where to find them; the rest is empty for a syndicate the app does not know yet.
+    pub place: String,
+    pub unlock: String,
+    pub earn: String,
+}
+
+fn about(s: &Syndicate) -> Option<About> {
+    const PLEDGE: &str = "Mastery rank 3, then pledge to them at the Syndicates console in your Orbiter.";
+    const FACTION: &str = "Pledge to them and part of the affinity you earn in missions becomes standing. From rank 1 there are daily syndicate missions, which also hide medallions to hand in at their relay room.";
+    let (bio, place, unlock, earn) = match s.tag.as_str() {
+        "SteelMeridianSyndicate" => (
+            "Grineer deserters who fight a guerrilla war to protect what is left of the colonies.",
+            "Any relay: East Wing, off the Concourse.",
+            PLEDGE,
+            FACTION,
+        ),
+        "ArbitersSyndicate" => (
+            "Seekers of truth through discipline, who think the Tenno are more than the warriors of legend.",
+            "Any relay: East Wing, off the Concourse.",
+            PLEDGE,
+            FACTION,
+        ),
+        "CephalonSudaSyndicate" => (
+            "A vast, curious Cephalon who collects knowledge and hates to see it destroyed.",
+            "Any relay: East Wing, off the Concourse.",
+            PLEDGE,
+            FACTION,
+        ),
+        "PerrinSyndicate" => (
+            "Merchants who split from the Corpus to bring order through fair trade and prosperity.",
+            "Any relay: West Wing, off the Concourse.",
+            PLEDGE,
+            FACTION,
+        ),
+        "RedVeilSyndicate" => (
+            "Zealots who see corruption everywhere and mean to purge it, whatever the cost in blood.",
+            "Any relay: West Wing, off the Concourse.",
+            PLEDGE,
+            FACTION,
+        ),
+        "NewLokaSyndicate" => (
+            "Worshippers of pure humanity and of Earth as it was before its corruption.",
+            "Any relay: West Wing, off the Concourse.",
+            PLEDGE,
+            FACTION,
+        ),
+        "CetusSyndicate" => (
+            "Merchants, fishers and survivors who live around an Orokin tower at the edge of the Plains of Eidolon.",
+            "Cetus, on Earth. Konzu, near the gate to the Plains, gives out bounties.",
+            "No quest needed to visit Cetus.",
+            "Konzu's bounties, and the fish, gems and animals you bring back from the Plains.",
+        ),
+        "QuillsSyndicate" => (
+            "A secretive order that serves the Unum and studies the Sentients. They make Amps.",
+            "Cetus, on Earth: a cave in the northeast, behind Konzu's notice board. Its door opens only for your Operator. Ask for Onkko.",
+            "Finish The War Within.",
+            "Hand Onkko Sentient Cores from Eidolons and other Sentients, or a max-rank Amp.",
+        ),
+        "SolarisSyndicate" => (
+            "Indebted workers of Fortuna who are rising up against their Corpus masters.",
+            "Fortuna, on Venus, under the Orb Vallis. Eudico gives out bounties.",
+            "Finish the Vox Solaris quest for full access.",
+            "Eudico's bounties, Debt-Bonds handed to Ticker, and the fish, gems and animals of the Orb Vallis.",
+        ),
+        "VoxSyndicate" => (
+            "The hidden core of Solaris United, which strikes at the Corpus and their Orb Mothers.",
+            "Fortuna, on Venus: Little Duck, in the back room. Talk to her as your Operator or Drifter, not in your Warframe.",
+            "Finish The War Within.",
+            "Hand Little Duck Toroids. They drop in the Orb Vallis, and the Profit-Taker and Exploiter Orbs always give some.",
+        ),
+        "VentKidsSyndicate" => (
+            "Kids who live in Fortuna's air ducts and race K-Drives across the Orb Vallis.",
+            "Fortuna, on Venus: the painted vent on the second floor, by Legs' shop. Roky is on the fast travel list.",
+            "Finish the Vox Solaris quest to get your first K-Drive.",
+            "Do K-Drive tricks and finish K-Drive races in the Orb Vallis.",
+        ),
+        "EntratiSyndicate" => (
+            "A bitter, divided Orokin family of Void researchers, stranded on Infested Deimos.",
+            "The Necralisk, on Deimos.",
+            "Finish the Heart of Deimos quest.",
+            "Earn the family's tokens (bounties for Mother; fish, gems, tags and resources for the others) and trade them to Grandmother.",
+        ),
+        "NecraloidSyndicate" => (
+            "Loid, a Necramech who kept his mind, and Otak, the Cephalon who shares his body.",
+            "The Necralisk, on Deimos: behind the door at its north end, which opens for your Operator. After Whispers in the Walls your Warframe can enter too.",
+            "Finish Heart of Deimos and The War Within.",
+            "Hand Loid Orokin Matrices, from Necramechs and Mother's Isolation Vault bounties.",
+        ),
+        "ZarimanSyndicate" => (
+            "The last crew of the Zariman, given a second life by the Void and struggling to stay sane.",
+            "The Chrysalith, on the Zariman Ten Zero. Quinn gives out bounties and handles rank-ups.",
+            "Finish the Angels of the Zariman quest.",
+            "Collect Voidplumes in Zariman missions and Quinn's bounties, and trade them to Archimedean Yonta.",
+        ),
+        "EntratiLabSyndicate" => (
+            "Three animals changed by Albrecht Entrati's Void experiments, now as clever as people.",
+            "The Sanctum Anatomica, under the Necralisk on Deimos. Fibonacci gives out bounties and handles rank-ups.",
+            "Finish the Whispers in the Walls quest.",
+            "Trade Voca to Loid. Fibonacci's bounties, Netracells and Deep Archimedea earn it too.",
+        ),
+        "HexSyndicate" => (
+            "Six people turned into Protoframes by Albrecht Entrati, defending Höllvania in 1999.",
+            "The Höllvania Central Mall. Arthur handles rank-ups.",
+            "Finish The Hex quest.",
+            "The Hex's bounties and Temporal Archimedea, and treasures and pizza handed to Leticia.",
+        ),
+        "KahlSyndicate" => (
+            "Kahl-175 and the Grineer brothers he frees from Narmer.",
+            "The Drifter's Camp, on Earth, also on the fast travel list. Chipper runs the shop.",
+            "Finish the Veilbreaker quest.",
+            "No standing: ranks come from Kahl's weekly Break Narmer missions.",
+        ),
+        "NightcapJournalSyndicate" => (
+            "A mushroom collector who trades in what grows in the Deepmines.",
+            "Fortuna, on Venus: the Airlock vent near the entrance.",
+            "Finish The New War.",
+            "No standing: ranks come from analyzing mushrooms, found in Deepmines bounties.",
+        ),
+        "ConclaveSyndicate" => (
+            "Teshin's school for Tenno who test themselves against each other.",
+            "Any relay: North Wing, first floor. Ask for Teshin.",
+            "Open from the start, at any relay.",
+            "Play Conclave (player versus player) matches.",
+        ),
+        "LibrarySyndicate" => (
+            "Cephalon Simaris, who preserves the creatures of the system by having them scanned.",
+            "Any relay: North Wing, second floor, by elevator, or fast travel to Cephalon Simaris.",
+            "No quest needed to visit.",
+            "Scan targets with Synthesis Scanners. His daily task gives the most. He has no ranks.",
+        ),
+        "EventSyndicate" => (
+            "The shop of Operation: Plague Star, open only while the event runs.",
+            "Cetus, on Earth: Nakak.",
+            "Only during Operation: Plague Star.",
+            "Plague Star bounties from Konzu.",
+        ),
+        _ if s.kind == Kind::Nightwave => (
+            "Nora Night's radio show, which rewards you for daily and weekly tasks.",
+            "The Nightwave entry in your Orbiter and the pause menu: there is nobody to visit.",
+            "Open to everyone while a season runs.",
+            "Finish the daily and weekly acts.",
+        ),
+        _ => {
+            let bio = s.description.clone()?;
+            return Some(About { bio, place: String::new(), unlock: String::new(), earn: String::new() });
+        }
+    };
+    Some(About { bio: bio.into(), place: place.into(), unlock: unlock.into(), earn: earn.into() })
+}
+
 /// What is left of a daily allowance: as read, unless the read is from before the last reset,
 /// when the whole allowance is back.
 fn left_today(read: i64, read_at: f64, cap: Option<i64>) -> (Option<i64>, bool) {
@@ -465,7 +657,9 @@ pub struct SyndicateCore {
     pub size: i64,
     pub at_cap: bool,
     pub full: bool,
+    pub ready: Readiness,
     pub next: Option<NextRank>,
+    pub about: Option<About>,
     pub pool: Option<String>,
     pub medallions: Medallions,
     pub allies: Vec<Ally>,
@@ -473,10 +667,13 @@ pub struct SyndicateCore {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export)]
+#[serde(rename_all = "camelCase")]
 pub struct NextRank {
     pub level: i64,
     pub name: String,
     pub credits: i64,
+    /// Credits held; null when no inventory has been read.
+    pub credits_held: Option<i64>,
     pub items: Vec<RankCost>,
 }
 
@@ -486,6 +683,8 @@ pub struct RankCost {
     pub name: String,
     pub count: i64,
     pub have: i64,
+    /// `have` was read from an inventory or set by hand; else it is only assumed to be 0.
+    pub known: bool,
     pub image: Option<String>,
 }
 
@@ -581,12 +780,14 @@ fn syndicate_row(view: &View, s: &Syndicate, mine: Option<Affiliation>, held: &d
         level: r.level,
         name: r.name.clone(),
         credits: r.credits,
+        credits_held: view.inv.as_ref().and_then(|i| i.currencies.credits),
         items: r
             .items
             .iter()
             .map(|(uid, n)| {
                 let name = cat.name_of(uid);
-                RankCost { image: cat.art_by_name(&name), name, count: *n, have: held(uid) }
+                let known = view.inv.is_some() || view.hand_counted(uid);
+                RankCost { image: cat.art_by_name(&name), name, count: *n, have: held(uid), known }
             })
             .collect(),
     });
@@ -629,7 +830,9 @@ fn syndicate_row(view: &View, s: &Syndicate, mine: Option<Affiliation>, held: &d
             size: p.size,
             at_cap: p.at_cap,
             full: p.full,
+            ready: readiness(p.at_cap, next.as_ref()),
             next,
+            about: about(s),
             pool: s.pool.clone(),
             medallions: Medallions { standing: medal_standing, items: medal_items, capped: s.medallions_capped },
             allies: s
@@ -855,6 +1058,51 @@ mod tests {
             progress(kahl, Affiliation { standing: 0, title: 0 }),
             Progress { value: 0, size: 5, at_cap: false, full: false }
         );
+    }
+
+    #[test]
+    fn a_rank_up_is_ready_only_with_standing_items_and_credits() {
+        let next = |items: &[(i64, i64, bool)], credits_held| NextRank {
+            level: 1,
+            name: "R1".into(),
+            credits: 1_000,
+            credits_held,
+            items: items
+                .iter()
+                .map(|&(have, count, known)| RankCost { name: "I".into(), count, have, known, image: None })
+                .collect(),
+        };
+        let of = |cap, items: &[(i64, i64, bool)], credits| readiness(cap, Some(&next(items, credits)));
+        let rich = Some(5_000);
+        assert_eq!(of(true, &[(3, 3, true), (9, 1, true)], rich), Readiness::Ready);
+        assert_eq!(of(true, &[(3, 3, true), (0, 1, true)], rich), Readiness::StandingOnly);
+        assert_eq!(of(true, &[(3, 3, true)], Some(999)), Readiness::StandingOnly, "credits count too");
+        assert_eq!(of(true, &[(0, 3, false)], None), Readiness::ItemsUnknown);
+        assert_eq!(of(true, &[(0, 3, false), (1, 2, true)], None), Readiness::StandingOnly, "one is known short");
+        assert_eq!(of(false, &[(3, 3, true)], rich), Readiness::ItemsOnly);
+        assert_eq!(of(false, &[(2, 3, true)], rich), Readiness::Not);
+        // The Ventkids' ranks take standing alone.
+        assert_eq!(of(true, &[], None), Readiness::Ready);
+        assert_eq!(of(false, &[], rich), Readiness::Not);
+        assert_eq!(readiness(false, None), Readiness::Not, "the top rank");
+    }
+
+    #[test]
+    fn every_listed_syndicate_says_who_it_is_and_where() {
+        let mut ex = export();
+        for tag in ORDER {
+            ex[tag] = json!({"name": "/x"});
+        }
+        ex["NewSyndicate"] = json!({"name": "/x", "description": "/d"});
+        ex["BareSyndicate"] = json!({"name": "/x"});
+        let s = build(&ex, &json!({"/d": "Said by the game."}));
+        for tag in ORDER.into_iter().chain(["RadioLegionIntermission16Syndicate"]) {
+            let a = about(&s.list[tag]).unwrap_or_else(|| panic!("{tag} has no text"));
+            assert!([&a.bio, &a.place, &a.unlock, &a.earn].iter().all(|t| !t.is_empty()), "{tag}");
+        }
+        let new = about(&s.list["NewSyndicate"]).unwrap();
+        assert_eq!((new.bio.as_str(), new.place.as_str()), ("Said by the game.", ""));
+        assert_eq!(about(&s.list["BareSyndicate"]), None);
     }
 
     #[test]

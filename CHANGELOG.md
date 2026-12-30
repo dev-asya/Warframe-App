@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Who each syndicate is and how to find it.** The Standing page has a short bio and the place
+  for each, and a syndicate's details add what unlocks it and how to earn its standing.
 - **Materials for everything on the Farming page.** All tasks added up into one list: what each
   material is needed for, how much of what you hold to keep, how much is spare and how much is
   still to find. A stack or crafted part that two tasks share is counted once, and equipment that
@@ -33,6 +35,8 @@
 
 ### Changed
 
+- **"Rank up ready" means everything is there:** full standing, the items and the credits. With only
+  a part of it, a syndicate says which part is ready and what is still short.
 - **The memory scan runs only at a login and at loading screens.** It no longer runs when it is
   switched on, when the app starts beside a running game, or at a mission's end screen.
 - **The drop tables come from WFCD's repository when drops.warframestat.us does not answer**,
