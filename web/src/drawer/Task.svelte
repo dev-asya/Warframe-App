@@ -10,6 +10,7 @@
   import type { DetailPart } from "../types/DetailPart";
   import type { TaskDetail } from "../types/TaskDetail";
   import Acquisition from "./Acquisition.svelte";
+  import CraftTree from "./CraftTree.svelte";
   import DropRows from "./DropRows.svelte";
   import Loading from "./Loading.svelte";
   import RecipeDetails from "./RecipeDetails.svelte";
@@ -106,9 +107,10 @@
           <span>{r.have == null ? "Owned: unknown" : `${fmt(r.have)} / ${fmt(r.count)} owned`}</span></div>{/each}
       </div></div>
     {/if}
+    {#if item.craft}<CraftTree plan={item.craft} totals={false} />{/if}
     {#if materials.length || credits?.need}
       <div class="dsec"><h2>Still to spend</h2>
-        <p class="muted" style="margin:-4px 0 8px;font-size:13px">The final build and the parts still to craft. Parts already crafted, or crafting in the foundry, are left out.</p>
+        <p class="muted" style="margin:-4px 0 8px;font-size:13px">The final build, the parts still to craft and the equipment it needs that you do not own. What is already crafted, or crafting in the foundry, is left out.</p>
         <div class="list"><ResourceRows resources={materials} />
           {#if credits?.need}
             <div class="list-row res-row"><img class="res-pic" alt="" src="icons/credits.png" />

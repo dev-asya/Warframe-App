@@ -17,6 +17,7 @@
   import { toast } from "../lib/toasts.svelte";
   import type { DetailAnswer } from "../types/DetailAnswer";
   import Acquisition from "./Acquisition.svelte";
+  import CraftTree from "./CraftTree.svelte";
   import DropRows from "./DropRows.svelte";
   import Loading from "./Loading.svelte";
   import RecipeDetails from "./RecipeDetails.svelte";
@@ -106,7 +107,9 @@
         {/each}
       </div>
     {/if}
-    {#if d.requires.length}
+    {#if d.craft}<CraftTree plan={d.craft} />{/if}
+    <!-- The tree lists both of these, with what they are made from. -->
+    {#if !d.craft && d.requires.length}
       <div class="dsec"><h2>Also needs</h2><div class="list">
         {#each d.requires as r}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -114,7 +117,7 @@
         {/each}
       </div></div>
     {/if}
-    {#if d.resources.length}
+    {#if !d.craft && d.resources.length}
       <div class="dsec"><h2>Resources</h2>
         <div class="chips">{#each d.resources as r}<a class="chip res" href={wiki(r.name)} target="_blank" rel="noopener" title="Find {r.name} on the Warframe Wiki"><Img src={r.image} px={22} />{fmt(r.count)} × {r.name}</a>{/each}</div>
         {#each d.resources.filter((r) => r.drops.length) as r}<details class="more"><summary>{r.name} drop sources ({r.drops.length})</summary><div class="list"><DropRows drops={r.drops} /></div></details>{/each}

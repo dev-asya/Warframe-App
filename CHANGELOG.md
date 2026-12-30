@@ -6,11 +6,16 @@
 
 - **Who each syndicate is and how to find it.** The Standing page has a short bio and the place
   for each, and a syndicate's details add what unlocks it and how to earn its standing.
+- **A crafting tree for equipment whose ingredients are crafted too.** Item and farming details
+  show the whole recipe, with the recipe of each required weapon (Dual Skana for a Dark
+  Split-Sword), part, clan research item and alloy below it and what you hold on each line. Under
+  it is the total still needed for one build, required items included.
 - **Materials for everything on the Farming page.** All tasks added up into one list: what each
   material is needed for, how much of what you hold to keep, how much is spare and how much is
   still to find. A stack or crafted part that two tasks share is counted once, and equipment that
   a build consumes (two Bronco Prime for an Akbronco Prime) is included down the chain. A goal set
-  for a resource is on top of what the builds take. Counts can be typed in right there.
+  for a resource is on top of what the builds take. Counts can be typed in right there. For
+  crafted resources still short (Fieldron, alloys) the list has their ingredients too.
 - **What to farm next, on the Farming page.** The places that bring the board closest to done:
   first those that have everything a task still misses, then those with the most of it. Also the
   tasks closest to done with what each misses, and what no planet has (relics, clan research,

@@ -224,7 +224,7 @@ struct Plan {
 }
 
 /// The recipe that builds the item itself, from its main blueprint.
-fn final_recipe<'a>(view: &'a View, it: &Item) -> Option<&'a PartRecipe> {
+pub(crate) fn final_recipe<'a>(view: &'a View, it: &Item) -> Option<&'a PartRecipe> {
     it.components.iter().filter(|c| c.kind == ComponentKind::Part).find_map(|c| {
         let alt = view.cat.parts.get(&c.uid).and_then(|p| p.alt.as_deref());
         [Some(c.uid.as_str()), alt]
@@ -314,6 +314,30 @@ pub fn built(view: &View, uid: &str, t: f64) -> Result<Built, String> {
 fn crafted_half<'a>(view: &'a View, uid: &'a str) -> Option<&'a str> {
     let twin = view.cat.parts.get(uid).and_then(|p| p.alt.as_deref());
     [Some(uid), twin].into_iter().flatten().find(|u| u.ends_with("Component"))
+}
+
+/// How a part stands before any build takes one.
+pub(crate) struct PartState {
+    /// Crafting in the foundry now.
+    pub crafting: i64,
+    /// Crafted copies held, those crafting included. Only the inventory tells crafted parts from
+    /// blueprints; a count set by hand does not, so then only the foundry's count.
+    pub crafted: i64,
+    /// It is crafted from a blueprint, but its recipe is in neither export.
+    pub recipe_unknown: bool,
+}
+
+/// `main`: the blueprint of the equipment itself, not of a part of it.
+pub(crate) fn part_state(view: &View, uid: &str, main: bool) -> PartState {
+    let twins = view.twins(uid);
+    let foundry = view.inv.iter().flat_map(|i| &i.foundry).filter_map(|f| f.recipe.as_deref());
+    let crafting = foundry.filter(|r| twins.contains(r)).count() as i64;
+    let recipe = view.recipe_for_part(uid);
+    // The main blueprint is no crafted part; the twin its uid suggests does not exist.
+    let half = crafted_half(view, uid).filter(|_| !main);
+    let result = recipe.map(|r| r.result.as_str()).or(half);
+    let held = result.filter(|_| !view.hand_counted(uid)).map_or(0, |r| view.held_stack(r));
+    PartState { crafting, crafted: held + crafting, recipe_unknown: recipe.is_none() && half.is_some() }
 }
 
 /// What builds counted earlier already took of what is held, so that no part is counted twice.
@@ -641,6 +665,8 @@ pub struct MaterialTotal {
     pub image: Option<String>,
     /// The drop tables know where it drops.
     pub sources: bool,
+    /// It is crafted from other resources; what the missing ones take is in the list too.
+    pub crafted: bool,
     /// In the order of the board.
     pub uses: Vec<MaterialUse>,
 }
@@ -743,6 +769,59 @@ impl Demand {
     }
 }
 
+impl Demand {
+    /// Adds what crafting the resources still short takes (the samples of a Fieldron, the ore of
+    /// an alloy), down to what is farmed. The crafted resources stay listed themselves. Returns
+    /// their uids. `demand` leaves this out: a suggestion is about the resource as it is asked for.
+    fn craft_resources(&mut self, view: &View) -> HashSet<String> {
+        let recipes = crate::crafting::resource_recipes(view);
+        // What the foundry is making of each.
+        let mut coming: HashMap<&str, i64> = HashMap::new();
+        for f in view.inv.iter().flat_map(|i| &i.foundry) {
+            if let Some(r) = f.recipe.as_deref().and_then(|u| view.cat.part_recipes.get(u)) {
+                *coming.entry(r.result.as_str()).or_insert(0) += r.quantity;
+            }
+        }
+        // (crafted resource, task) -> runs of its recipe already added. An alloy may be asked for
+        // again by something crafted later in the list, so go over it until nothing is added;
+        // real chains are three long, and the limit stops a cycle in bad data.
+        let mut added: HashMap<(String, String), i64> = HashMap::new();
+        for _ in 0..8 {
+            let mut more: Vec<(&PartRecipe, i64, MaterialUse)> = Vec::new();
+            for (uid, (name, uses)) in &self.materials {
+                let Some(r) = recipes.get(uid.as_str()) else { continue };
+                let mut left = standing::held(view, uid) + coming.get(uid.as_str()).copied().unwrap_or(0);
+                let (mut short, mut runs) = (0, 0);
+                for u in uses {
+                    let taken = left.clamp(0, u.count);
+                    left -= taken;
+                    short += u.count - taken;
+                    let now = (short + r.quantity - 1) / r.quantity;
+                    let before = added.entry((uid.clone(), u.task.clone())).or_default();
+                    let new = now - runs - *before;
+                    runs = now;
+                    if new > 0 {
+                        *before += new;
+                        // A goal set for the resource itself: its ingredients are for that resource.
+                        let name = if u.task == *uid { name } else { &u.name };
+                        more.push((r, new, MaterialUse { task: u.task.clone(), name: name.clone(), count: 0 }));
+                    }
+                }
+            }
+            if more.is_empty() {
+                break;
+            }
+            for (r, runs, u) in more {
+                self.credits += r.credits.unwrap_or(0) * runs;
+                for n in &r.ingredients {
+                    self.add(&n.uid, &n.name, n.count * runs, (&u.task, &u.name));
+                }
+            }
+        }
+        self.materials.keys().filter(|u| recipes.contains_key(u.as_str())).cloned().collect()
+    }
+}
+
 /// The name of something a rank-up takes. A part is filed under one name with its blueprint, but
 /// only the one named is taken.
 fn cost_name(view: &View, uid: &str) -> String {
@@ -793,9 +872,35 @@ pub(crate) fn demand(view: &View) -> Demand {
     d
 }
 
+/// What one build of `it` still takes, down to the equipment it consumes.
+pub(crate) struct Needs {
+    /// By name.
+    pub materials: Vec<crate::views::Ingredient>,
+    pub credits: Credits,
+    /// Parts still to craft whose recipe is not known.
+    pub unknown: Vec<String>,
+}
+
+pub(crate) fn needs_of(view: &View, it: &Item) -> Needs {
+    let mut d = Demand::default();
+    d.build(view, it, (&it.uid, &it.name), 0);
+    d.craft_resources(view);
+    d.materials.sort_by(|_, a, _, b| a.0.cmp(&b.0));
+    Needs {
+        materials: d
+            .materials
+            .iter()
+            .map(|(uid, (name, uses))| view.ingredient(uid, name, uses.iter().map(|u| u.count).sum()))
+            .collect(),
+        credits: Credits { need: d.credits, have: credits_held(view) },
+        unknown: d.unknown.into_iter().collect(),
+    }
+}
+
 /// The board's demand (`demand`) against what is held.
 pub fn totals(view: &View) -> MaterialTotals {
-    let d = demand(view);
+    let mut d = demand(view);
+    let crafted = d.craft_resources(view);
     let mut materials: Vec<MaterialTotal> = d
         .materials
         .into_iter()
@@ -804,6 +909,7 @@ pub fn totals(view: &View) -> MaterialTotals {
             have: (view.inv.is_some() || view.hand_counted(&uid)).then(|| standing::held(view, &uid)),
             image: view.icon_of(&uid, &name),
             sources: !view.cat.drops.for_name(&name, false).is_empty(),
+            crafted: crafted.contains(&uid),
             uid,
             name,
             uses,
@@ -1047,7 +1153,7 @@ pub struct TaskDetail {
     pub drop_coverage: Option<crate::views::DropCoverage>,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Clone, Copy, Serialize, TS)]
 #[ts(export)]
 pub struct Credits {
     pub need: i64,
@@ -1097,21 +1203,9 @@ pub fn detail(view: &View, uid: &str, open_eras: &HashSet<String>) -> Option<Tas
             }
         }
         v.item = Some(item);
-        let known = |uid: &str| view.inv.is_some() || view.manual.counts.contains_key(uid);
-        v.materials = Some(
-            plan.materials
-                .iter()
-                .map(|(uid, (name, count))| crate::views::Ingredient {
-                    uid: uid.clone(),
-                    name: name.clone(),
-                    count: *count,
-                    have: known(uid).then(|| view.count(uid)),
-                    image: view.icon_of(uid, name),
-                    drops: view.cat.drops.for_name(name, false).into_iter().cloned().collect(),
-                })
-                .collect(),
-        );
-        v.credits = Some(Credits { need: plan.credits, have: credits_held(view) });
+        let needs = needs_of(view, it);
+        v.materials = Some(needs.materials);
+        v.credits = Some(needs.credits);
         return Some(v);
     }
     let held = held(view, uid, t.kind);

@@ -15,6 +15,7 @@ mod bundle;
 mod bus;
 mod clock;
 mod config;
+mod crafting;
 mod db;
 mod difflib;
 mod drops;

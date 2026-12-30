@@ -1157,6 +1157,19 @@ a.chip.res { cursor: pointer; }
 .res-row { align-items: center; }
 .res-pic { width: 34px; height: 34px; flex: none; object-fit: contain; }
 .res-row .bar { max-width: 260px; margin-top: 6px; }
+/* The crafting tree: each level hangs from a line under its parent's arrow. */
+.craft-lead { margin: -4px 0 8px; font-size: var(--t-13); }
+.craft-tree, .craft-tree ul { list-style: none; margin: 0; padding: 0; }
+.craft-tree ul { margin-left: 11px; padding-left: 10px; border-left: 1px solid var(--line-2); }
+.craft-line { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.craft-line .art { width: 26px; height: 26px; }
+.craft-toggle { width: 22px; height: 22px; flex: none; padding: 0; display: grid; place-items: center; }
+.craft-toggle .ic { width: 14px; height: 14px; transition: transform .12s; }
+.craft-toggle.open .ic { transform: rotate(90deg); }
+.craft-count { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.craft-line .craft-name { flex: 0 1 auto; min-width: 0; height: auto; padding: 3px 4px; justify-content: flex-start; text-align: left; white-space: normal; color: var(--text); font-weight: 560; }
+.craft-held { margin-left: auto; flex: none; font-size: var(--t-13); font-variant-numeric: tabular-nums; }
+.craft-note { margin: 0 0 4px 28px; font-size: var(--t-13); }
 .task-line { margin-top: 8px; color: var(--text-2); }
 
 /* ------------------------------------------------------------------ the palette */

@@ -14,6 +14,10 @@ have: number | null, image: string | null,
  */
 sources: boolean, 
 /**
+ * It is crafted from other resources; what the missing ones take is in the list too.
+ */
+crafted: boolean, 
+/**
  * In the order of the board.
  */
 uses: Array<MaterialUse>, };
