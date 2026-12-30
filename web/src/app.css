@@ -1003,6 +1003,16 @@ a.tseg.next:hover { filter: none; color: var(--text); }
 .syn-head .name { font: 680 var(--t-16) / 1.2 var(--font); color: var(--text); }
 .syn-head .rank { color: var(--text-2); font-size: var(--t-13); }
 .syn-head .rank .faint { font-weight: 400; }
+.syn-status:empty { display: none; }
+.syn-status .pill { white-space: normal; }
+.syn-about { font-size: var(--t-13); color: var(--muted); }
+.syn-about > div { margin-top: 4px; }
+.syn-about b { color: var(--text-2); font-weight: 650; }
+.syn-row .syn-about { margin-top: 4px; }
+.syn-bio { margin: 12px 0; color: var(--text-2); }
+.syn-find { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; font-size: var(--t-13); }
+.syn-find dt { color: var(--muted); }
+.syn-find dd { margin: 0; }
 .syn-nums { font-size: var(--t-13); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .next .chips { margin-top: 4px; }
 .next .sublabel { margin: 0; }

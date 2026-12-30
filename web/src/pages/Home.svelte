@@ -14,6 +14,7 @@
   import { ago, epoch, fmt } from "../lib/format";
   import { ICON, mrBadge } from "../lib/game";
   import { every, loader } from "../lib/loader.svelte";
+  import { rankStatus } from "../lib/standing";
   import type { Fissures } from "../types/Fissures";
   import type { History } from "../types/History";
   import type { StandingView } from "../types/StandingView";
@@ -241,7 +242,7 @@
           {#if rankUps.length}
             <div class="chips" style="margin:0 0 10px">
               {#each rankUps as r (r.tag)}
-                <button type="button" class="chip" class:open={r.atCap} onclick={() => openDetails("syndicate:" + r.tag)}><Img src={r.rankIcon || r.icon} px={18} cls="gi" />{r.name}: {r.atCap ? "rank up ready" : "full, spend some"}</button>
+                <button type="button" class="chip" class:open={r.ready === "ready"} onclick={() => openDetails("syndicate:" + r.tag)}><Img src={r.rankIcon || r.icon} px={18} cls="gi" />{r.name}: {r.atCap ? (rankStatus(r)?.text ?? "standing full").replace(/^./, (c) => c.toLowerCase()) : "full, spend some"}</button>
               {/each}
             </div>
           {/if}
