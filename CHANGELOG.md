@@ -60,7 +60,8 @@
   shrinks to icons in a narrow window. Items have a larger picture, progress on the Overview and the
   farming board is a ring, filters stay in view while a list scrolls, and details open in a panel of
   their own. Over the game, "needed" and "vaulted" are tags. Text is bright
-  enough to read at a glance, small print included.
+  enough to read at a glance, small print included, and a thin outline sets the page off
+  from the sidebar.
 
 - **"Rank up ready" means everything is there:** full standing, the items and the credits. With only
   a part of it, a syndicate says which part is ready and what is still short.
