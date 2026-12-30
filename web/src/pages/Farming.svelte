@@ -7,6 +7,7 @@
 
 <script lang="ts">
   import Art from "../components/Art.svelte";
+  import FarmPlan from "../components/FarmPlan.svelte";
   import MaterialPlan from "../components/MaterialPlan.svelte";
   import Page from "../components/Page.svelte";
   import RelicPlan from "../components/RelicPlan.svelte";
@@ -121,6 +122,7 @@
             </button>
           {/each}
         </div>
+        <FarmPlan />
         <MaterialPlan />
         <RelicPlan />
       {/if}

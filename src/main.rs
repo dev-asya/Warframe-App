@@ -34,6 +34,7 @@ mod rivens;
 mod services;
 mod sources;
 mod standing;
+mod suggestions;
 mod tasks;
 mod tray_icon;
 mod update;

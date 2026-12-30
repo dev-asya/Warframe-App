@@ -32,6 +32,10 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
         .route("/api/find-task", get(find_task))
         .route("/api/tasks", get(|s: State<Engine>| view(s, |e| Ok(crate::tasks::board(&e.accounts.view())))))
         .route(
+            "/api/tasks/suggestions",
+            get(|s: State<Engine>| view(s, |e| Ok(crate::suggestions::suggest(&e.accounts.view())))),
+        )
+        .route(
             "/api/tasks/materials",
             get(|s: State<Engine>| view(s, |e| Ok(crate::tasks::totals(&e.accounts.view())))),
         )

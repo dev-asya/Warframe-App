@@ -664,13 +664,36 @@ pub struct MaterialTotals {
 /// two, and bad data must not run on.
 const MAX_COPIES: i64 = 20;
 
+/// A part some equipment on the board is built from.
+pub(crate) struct PartUse {
+    pub uid: String,
+    pub name: String,
+    pub need: i64,
+    /// Held or crafting, before any task takes one.
+    pub have: i64,
+}
+
+/// What one task that consumes something is called, and the parts it is built from. What it takes
+/// of the materials is in `Demand::materials`.
+#[derive(Default)]
+pub(crate) struct Goal {
+    pub name: String,
+    pub parts: Vec<PartUse>,
+    /// Some recipe on the way is not known: it takes more than is listed.
+    pub incomplete: bool,
+}
+
 /// The board's demand while it is added up.
 #[derive(Default)]
-struct Demand {
+pub(crate) struct Demand {
     /// uid -> (name, uses)
-    materials: IndexMap<String, (String, Vec<MaterialUse>)>,
+    pub materials: IndexMap<String, (String, Vec<MaterialUse>)>,
+    /// Task uid -> its goal, in the order of the board.
+    pub goals: IndexMap<String, Goal>,
     credits: i64,
     unknown: indexmap::IndexSet<String>,
+    /// Syndicates whose rank has not been read.
+    unranked: Vec<String>,
     spent: Spent,
 }
 
@@ -694,6 +717,14 @@ impl Demand {
         }
         self.credits += plan.credits;
         self.unknown.extend(plan.parts.iter().filter(|p| p.recipe_unknown).map(|p| p.name.clone()));
+        let goal = self.goals.entry(task.0.to_string()).or_default();
+        for p in plan.parts {
+            goal.incomplete |= p.recipe_unknown;
+            match goal.parts.iter_mut().find(|x| x.uid == p.uid) {
+                Some(x) => x.need += p.need,
+                None => goal.parts.push(PartUse { uid: p.uid, name: p.name, need: p.need, have: p.have }),
+            }
+        }
         // The game's chains are three builds long at most; the depth stops a cycle in bad data.
         if depth >= 8 {
             return;
@@ -723,9 +754,8 @@ fn cost_name(view: &View, uid: &str) -> String {
 /// What the whole board takes together. Equipment owned or building takes nothing more; a
 /// resource's goal is on top of what the builds consume, so that it is still there after them;
 /// a syndicate takes what its next rank costs. Mods and arcanes are not consumed by anything.
-pub fn totals(view: &View) -> MaterialTotals {
+pub(crate) fn demand(view: &View) -> Demand {
     let mut d = Demand::default();
-    let mut unranked = Vec::new();
     for task in &view.manual.tasks {
         let Some(t) = thing(view, &task.uid) else { continue };
         let who = (task.uid.as_str(), t.name.as_str());
@@ -734,19 +764,22 @@ pub fn totals(view: &View) -> MaterialTotals {
                 let Some(it) = view.cat.items.get(&task.uid) else { continue };
                 let st = view.item_status(it);
                 if st.owned.unwrap_or(0) == 0 && !st.building {
+                    d.goals.entry(task.uid.clone()).or_default().name.clone_from(&t.name);
                     d.build(view, it, who, 0);
                 }
             }
             Kind::Resource => {
+                d.goals.entry(task.uid.clone()).or_default().name.clone_from(&t.name);
                 d.add(&task.uid, &t.name, task.target.unwrap_or_else(|| default_target(&t)), (who.0, "Your goal"));
             }
             Kind::Syndicate => {
                 let Some(c) = standing::climb(view, task.uid.trim_start_matches(SYNDICATE)) else { continue };
                 if !c.known {
-                    unranked.push(t.name.clone());
+                    d.unranked.push(t.name.clone());
                 }
                 if let Some(next) = c.next {
                     let name = format!("{}, {}", t.name, next.name);
+                    d.goals.entry(task.uid.clone()).or_default().name.clone_from(&name);
                     for (uid, n) in &next.items {
                         let item = cost_name(view, uid);
                         d.add(uid, &item, *n, (who.0, &name));
@@ -757,6 +790,12 @@ pub fn totals(view: &View) -> MaterialTotals {
             Kind::Mod | Kind::Arcane => {}
         }
     }
+    d
+}
+
+/// The board's demand (`demand`) against what is held.
+pub fn totals(view: &View) -> MaterialTotals {
+    let d = demand(view);
     let mut materials: Vec<MaterialTotal> = d
         .materials
         .into_iter()
@@ -776,7 +815,7 @@ pub fn totals(view: &View) -> MaterialTotals {
         materials,
         credits: Credits { need: d.credits, have: credits_held(view) },
         unknown: d.unknown.into_iter().collect(),
-        unranked,
+        unranked: d.unranked,
         inventory_known: view.inv.is_some(),
     }
 }

@@ -9,6 +9,11 @@
   still to find. A stack or crafted part that two tasks share is counted once, and equipment that
   a build consumes (two Bronco Prime for an Akbronco Prime) is included down the chain. A goal set
   for a resource is on top of what the builds take. Counts can be typed in right there.
+- **What to farm next, on the Farming page.** The places that bring the board closest to done:
+  first those that have everything a task still misses, then those with the most of it. Also the
+  tasks closest to done with what each misses, and what no planet has (relics, clan research,
+  Nightwave). What you hold goes to the task closest to done. Where a resource is found is what the
+  game's own description says; missing blueprints name the mission that drops them most often.
 - **Syndicate ranks on the farming board.** Add a syndicate from the search or its details, and
   the board follows what its next rank costs.
 - **A switch for reading the inventory** on the Farming and Inventory pages, with when it was last

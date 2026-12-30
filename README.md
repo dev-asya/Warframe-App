@@ -64,6 +64,9 @@ Linux it runs natively next to the game (no Wine needed for the app itself).
   ready to build. The sidebar shows how many are done. Click a card for its parts, where to farm
   them and what the builds still take; parts already crafted or crafting in the foundry are left
   out. An arcane counts its copies toward its top rank (21 for most), ranked copies included.
+- **What to farm next:** the places that bring the farming board closest to done, the tasks closest
+  to done, and what no planet has. Planets come from the game's own descriptions, which name no
+  rates: the list says where, not how long.
 - **Inventory:** everything the memory scan (or an imported file) holds - resources, mods,
   arcanes, relics, parts, fish, decorations, equipment - with the game's own icons, searchable,
   sorted by name, count or market value.

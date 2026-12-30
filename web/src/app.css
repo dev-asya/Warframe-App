@@ -1401,6 +1401,10 @@ pre.lines:empty { display: none; }
 .material-held { flex: none; display: grid; grid-template-columns: 84px minmax(56px, auto); align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .material-held input { width: 84px; height: 30px; padding: 0 8px; text-align: right; }
 .material-where { flex: none; min-width: 84px; text-align: center; }
+.farm-plan { margin-top: 24px; }
+.farm-place { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.farm-place h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 4px; font-size: var(--t-16); }
+.farm-count { flex: none; min-width: 72px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .relic-plan { margin-top: 24px; }
 .relic-plan .card-head { flex-wrap: wrap; align-items: center; row-gap: 10px; }
 .relic-plan select { max-width: 280px; }
@@ -1410,7 +1414,7 @@ pre.lines:empty { display: none; }
 .plan-chance.unknown { font-weight: 500; font-size: var(--t-13); color: var(--muted); }
 .plan-more { margin-top: 10px; }
 .plan-empty { padding: 12px 0 4px; }
-.relic-plan .main .t, .relic-plan .main .s { display: block; }
+.farm-plan .main .t, .farm-plan .main .s, .relic-plan .main .t, .relic-plan .main .s { display: block; }
 .relic-plan .pill .lbl { margin-left: 4px; }
 @media (max-width: 720px) {
   .plan-tags .era, .plan-tags .pill.vaulted, .relic-plan .pill .lbl { display: none; }

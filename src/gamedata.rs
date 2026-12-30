@@ -268,6 +268,9 @@ pub struct Catalog {
     /// Names, icons and kinds of everything an inventory holds (`inventory.rs`). Empty until the
     /// export has been downloaded once.
     pub inventory: HashMap<String, crate::inventory::Entry>,
+    /// Resource uid -> where the game says it is found ("Ceres, Saturn, and Deimos"), from its
+    /// description. Empty until the export has been downloaded once.
+    pub found_in: HashMap<String, String>,
     pub loaded_at: Option<f64>,
 }
 
@@ -482,6 +485,7 @@ pub fn build_prepared(p: &Prepared) -> Catalog {
     if let Some(dict) = &p.dict {
         let exports: Vec<(&str, &Value)> = p.held.iter().map(|(f, v)| (f.as_str(), v)).collect();
         catalog.inventory = crate::inventory::index(&exports, p.files.get("ExportRecipes"), dict);
+        catalog.found_in = p.held.get("ExportResources.json").map(|r| found_in(r, dict)).unwrap_or_default();
     }
     catalog.loaded_at = Some(now());
     catalog
@@ -529,6 +533,20 @@ fn faction_name(code: &str) -> String {
         other => return crate::inventory::clean(&other.trim_start_matches("FC_").replace('_', " ")),
     };
     name.to_string()
+}
+
+/// Where each resource is found, in the game's own words: many descriptions end in a line
+/// "Location: Ceres, Saturn, and Deimos".
+pub fn found_in(resources: &Value, dict: &Value) -> HashMap<String, String> {
+    let resources = resources.as_object().into_iter().flatten();
+    resources
+        .filter_map(|(uid, r)| {
+            let text = dict.get(r["description"].as_str()?)?.as_str()?;
+            let place = crate::inventory::clean(text.split_once("Location:")?.1.lines().next()?);
+            let place = place.trim_end_matches('.');
+            (!place.is_empty()).then(|| (uid.clone(), place.to_string()))
+        })
+        .collect()
 }
 
 /// Star chart nodes by tag, named in English (`dict` is the export's dictionary).
@@ -1459,6 +1477,7 @@ pub fn build(raw: &IndexMap<String, Value>) -> Catalog {
         syndicates: crate::standing::Syndicates::default(),
         drops: crate::drops::Drops::default(),
         inventory: HashMap::new(),
+        found_in: HashMap::new(),
         loaded_at: None,
     }
 }
