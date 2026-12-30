@@ -4,6 +4,11 @@
 
 ### Added
 
+- **What is safe to sell, on the Inventory page.** Blueprints and parts that cannot be traded are
+  marked once their equipment and everything built from it is mastered, and arcanes below the top
+  rank once you hold one at it. Not marked: what is pinned or on the Farming page, what a syndicate
+  rank still takes, and whatever the data does not settle. Arcanes show their platinum price, for
+  an unranked copy.
 - **Who each syndicate is and how to find it.** The Standing page has a short bio and the place
   for each, and a syndicate's details add what unlocks it and how to earn its standing.
 - **A crafting tree for equipment whose ingredients are crafted too.** Item and farming details

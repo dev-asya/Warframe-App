@@ -465,6 +465,7 @@ mod tests {
                     quantity: 2,
                     credits: None,
                     seconds: None,
+                    tradable: None,
                     ingredients: vec![rubedo],
                 },
             );

@@ -61,6 +61,8 @@ pub struct MarketItem {
     pub name: Option<String>,
     pub ducats: Option<i64>,
     pub thumb: Option<String>,
+    /// Its orders are for copies of any rank, at very different prices.
+    pub arcane: bool,
 }
 
 #[derive(Default)]
@@ -200,6 +202,8 @@ fn index_items(cached: &Value) -> Items {
                 name: name.clone(),
                 ducats: it["ducats"].as_i64(),
                 thumb: art.map(|a| format!("{ASSETS}{a}")),
+                arcane: it["gameRef"].as_str().is_some_and(|r| r.contains("/CosmeticEnhancers/"))
+                    || it["tags"].as_array().is_some_and(|t| t.iter().any(|t| t == "arcane_enhancement")),
             },
         );
         if let Some(n) = name {
@@ -389,6 +393,16 @@ impl Market {
         self.bus.signal(Topic::Prices);
     }
 
+    /// The item list is there: what it does not name cannot be traded.
+    pub fn has_items(&self) -> bool {
+        !self.items.read().unwrap_or_else(|e| e.into_inner()).by_slug.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn set_items(&self, list: &Value) {
+        *self.items.write().unwrap_or_else(|e| e.into_inner()) = index_items(list);
+    }
+
     pub fn ducats(&self, slug: Option<&str>) -> Option<i64> {
         let items = self.items.read().unwrap_or_else(|e| e.into_inner());
         slug.and_then(|s| items.by_slug.get(s)).and_then(|i| i.ducats)
@@ -475,12 +489,19 @@ impl Market {
         out
     }
 
+    /// The best orders for an item. For an arcane those for an unranked copy, which is what a
+    /// spare one is; without a rank the answer mixes all of them.
+    fn orders_path(&self, slug: &str) -> String {
+        let arcane = self.items.read().unwrap_or_else(|e| e.into_inner()).by_slug.get(slug).is_some_and(|i| i.arcane);
+        format!("/orders/item/{slug}/top{}", if arcane { "?rank=0" } else { "" })
+    }
+
     async fn fetch(&self, slug: &str, deadline: Option<Instant>) -> Option<Price> {
         if !valid_slug(slug) {
             return None;
         }
         let platform = self.ensure_platform();
-        let entry = match self.get_for(platform, &format!("/orders/item/{slug}/top"), deadline).await {
+        let entry = match self.get_for(platform, &self.orders_path(slug), deadline).await {
             Ok(v) => match price_from_orders(&v, now()) {
                 Ok(price) => price,
                 Err(e) => {
@@ -727,6 +748,18 @@ mod tests {
         assert!(!valid_item_list(&json!([{"name": "Ash Prime"}])));
         assert!(!valid_item_list(&json!({"error": "temporarily unavailable"})));
         assert!(!valid_item_list(&Value::Null));
+    }
+
+    #[test]
+    fn arcanes_are_priced_unranked() {
+        let market = Market::for_tests();
+        market.set_items(&json!({"data": [
+            {"slug": "arcane_energize", "gameRef": "/Lotus/Upgrades/CosmeticEnhancers/Utility/EnergyOnKill"},
+            {"slug": "arcane_new", "tags": ["arcane_enhancement"]},
+            {"slug": "ash_prime_set", "tags": ["prime", "set"]}]}));
+        assert_eq!(market.orders_path("arcane_energize"), "/orders/item/arcane_energize/top?rank=0");
+        assert_eq!(market.orders_path("arcane_new"), "/orders/item/arcane_new/top?rank=0");
+        assert_eq!(market.orders_path("ash_prime_set"), "/orders/item/ash_prime_set/top");
     }
 
     #[test]

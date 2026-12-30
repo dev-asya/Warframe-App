@@ -11,9 +11,11 @@
   let waiting = $state(false);
   let retry: ReturnType<typeof setTimeout> | undefined;
   const url = $derived(src ? artUrl(src, PX[cls] || 42) + (attempt ? `&_r=${attempt}` : "") : "");
-  // Another picture in the same slot (a list that changed) starts over.
+  // Another picture in the same slot (a list that changed) starts over. By its value: the same
+  // address arriving again with fresh data loads nothing, so a failed picture must stay failed.
+  const picture = $derived(src);
   $effect(() => {
-    void src;
+    void picture;
     attempt = 0;
     hidden = false;
     waiting = false;

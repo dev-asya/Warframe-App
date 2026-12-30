@@ -4,8 +4,9 @@
   import { tex } from "../lib/game";
   let { path, px, cls = "", title = "", instead }: { path: string | null | undefined; px: number; cls?: string; title?: string; instead?: Snippet } = $props();
   let gone = $state(false);
+  const picture = $derived(path);
   $effect(() => {
-    void path;
+    void picture;
     gone = false;
   });
 </script>
