@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::drops::Drop;
+use crate::helminth::{self, AbilityView};
 use crate::tasks::{self, Kind};
 use crate::vendors::{self, VendorSource};
 use crate::views::View;
@@ -38,6 +39,14 @@ pub struct Subsumed {
     pub replaces: Option<i64>,
 }
 
+/// Archon shards of one kind in a build's Warframe.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Shards {
+    pub uid: String,
+    pub count: i64,
+}
+
 /// A build as it is kept.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Build {
@@ -51,9 +60,14 @@ pub struct Build {
     pub item: Option<String>,
     #[serde(default)]
     pub upgrades: Vec<Upgrade>,
-    /// Kept, but not read from a page yet.
+    /// The ability taken over through Helminth.
     #[serde(default)]
     pub subsumed: Option<Subsumed>,
+    #[serde(default)]
+    pub shards: Vec<Shards>,
+    /// What the shards are set to, as the page words it: "+75% Casting Speed".
+    #[serde(default)]
+    pub shard_bonuses: Vec<String>,
     /// When it was added, epoch seconds.
     #[serde(default)]
     pub added: f64,
@@ -63,6 +77,9 @@ pub struct Build {
 pub const MAX_UPGRADES: usize = 40;
 pub const MAX_BUILDS: usize = 200;
 const MAX_NAME: usize = 120;
+/// A Warframe has this many sockets for archon shards.
+const SOCKETS: i64 = 5;
+const MAX_BONUS: usize = 300;
 
 // ------------------------------------------------------------------ what a build takes
 
@@ -106,6 +123,36 @@ pub struct BuildRow {
     pub more_drops: usize,
 }
 
+/// The ability a build takes through Helminth, against what Helminth has been fed.
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct SubsumedView {
+    pub ability: AbilityView,
+    pub replaces: Option<i64>,
+    /// The Warframe that gives it is held; null when that is not known.
+    pub frame_owned: Option<bool>,
+    /// That Warframe is on the farming board.
+    pub on_board: bool,
+}
+
+/// Archon shards of one kind against the loose ones held. Those already in a Warframe are not in
+/// what the inventory read keeps, so they are never counted.
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ShardRow {
+    pub uid: String,
+    pub name: String,
+    pub image: Option<String>,
+    pub need: i64,
+    pub have: i64,
+    pub on_board: bool,
+    /// The shards it can be fused from.
+    pub fused_from: Option<String>,
+    pub drops: Vec<Drop>,
+}
+
 #[derive(Serialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
@@ -115,8 +162,11 @@ pub struct BuildView {
     pub url: Option<String>,
     pub item: Option<BuildItem>,
     pub rows: Vec<BuildRow>,
+    pub subsumed: Option<SubsumedView>,
+    pub shards: Vec<ShardRow>,
+    pub shard_bonuses: Vec<String>,
     pub missing: usize,
-    /// Of the missing ones, those not on the farming board.
+    /// Of the missing ones, and the Warframe still to be fed to Helminth, those not on the farming board.
     pub to_add: usize,
 }
 
@@ -177,6 +227,51 @@ fn build_row(view: &View, u: &Upgrade) -> Option<BuildRow> {
     })
 }
 
+fn subsumed_view(view: &View, s: &Subsumed) -> Option<SubsumedView> {
+    let ability = helminth::ability(view, &s.ability)?;
+    Some(SubsumedView {
+        replaces: s.replaces,
+        frame_owned: ability.frame.as_deref().and_then(|f| view.owned(f)).map(|n| n > 0),
+        on_board: ability.frame.as_deref().is_some_and(|f| view.manual.has_task(f)),
+        ability,
+    })
+}
+
+fn shard_row(view: &View, s: &Shards) -> Option<ShardRow> {
+    let name = tasks::shard_name(view, &s.uid)?;
+    // Two of the colours Archons drop make another; three of any colour make its Tauforged one
+    // (wiki.warframe.com/w/Archon_shards, 2026-12-30).
+    let (tau, colour) = name.strip_prefix("Tauforged ").map_or(("", name), |c| ("Tauforged ", c));
+    let pair = match colour.split(' ').next()? {
+        "Violet" => Some(("Crimson", "Azure")),
+        "Topaz" => Some(("Crimson", "Amber")),
+        "Emerald" => Some(("Azure", "Amber")),
+        _ => None,
+    };
+    let pair = pair.map(|(a, b)| format!("{tau}{a} and {tau}{b}"));
+    let three = (!tau.is_empty()).then(|| format!("three {}", colour.trim_end_matches(" Archon Shard")));
+    let mut drops: Vec<Drop> = view.cat.drops.for_name(name, false).into_iter().cloned().collect();
+    drops.sort_by(|a, b| chance(b).total_cmp(&chance(a)));
+    drops.truncate(DROPS_SHOWN);
+    Some(ShardRow {
+        uid: s.uid.clone(),
+        name: name.to_string(),
+        image: view.icon_of(&s.uid, name),
+        need: s.count,
+        have: tasks::held(view, &s.uid, Kind::Resource).count,
+        on_board: view.manual.has_task(&s.uid),
+        fused_from: [pair, three].into_iter().flatten().reduce(|a, b| format!("{a}, or {b}")),
+        drops,
+    })
+}
+
+/// The Warframe to get for the build's ability: Helminth is known not to have been fed it, and none
+/// is held.
+fn frame_to_get(s: &SubsumedView) -> Option<&str> {
+    let get = s.ability.unlocked == Some(false) && s.frame_owned == Some(false);
+    s.ability.frame.as_deref().filter(|_| get)
+}
+
 fn build_view(view: &View, b: &Build) -> BuildView {
     let item = b.item.as_ref().and_then(|uid| {
         let it = view.cat.items.get(uid)?;
@@ -189,8 +284,21 @@ fn build_view(view: &View, b: &Build) -> BuildView {
     });
     let rows: Vec<BuildRow> = b.upgrades.iter().filter_map(|u| build_row(view, u)).collect();
     let missing = rows.iter().filter(|r| r.state == "missing").count();
-    let to_add = rows.iter().filter(|r| r.state == "missing" && !r.on_board).count();
-    BuildView { id: b.id.clone(), name: b.name.clone(), url: b.url.clone(), item, rows, missing, to_add }
+    let subsumed = b.subsumed.as_ref().and_then(|s| subsumed_view(view, s));
+    let frame = subsumed.as_ref().is_some_and(|s| frame_to_get(s).is_some() && !s.on_board);
+    let to_add = rows.iter().filter(|r| r.state == "missing" && !r.on_board).count() + usize::from(frame);
+    BuildView {
+        shards: b.shards.iter().filter_map(|s| shard_row(view, s)).collect(),
+        shard_bonuses: b.shard_bonuses.clone(),
+        id: b.id.clone(),
+        name: b.name.clone(),
+        url: b.url.clone(),
+        item,
+        rows,
+        subsumed,
+        missing,
+        to_add,
+    }
 }
 
 /// The builds of the account shown, the newest first.
@@ -203,10 +311,13 @@ pub fn list(view: &View) -> Builds {
 }
 
 /// What the farming board is to ask for so that `b` can be put together: each missing mod or
-/// arcane, and how many copies.
-pub fn wanted(view: &View, b: &Build) -> Vec<(String, i64)> {
+/// arcane with how many copies, and the Warframe to feed to Helminth, which has no count.
+pub fn wanted(view: &View, b: &Build) -> Vec<(String, Option<i64>)> {
     let rows = b.upgrades.iter().filter_map(|u| build_row(view, u));
-    rows.filter(|r| r.state == "missing").map(|r| (r.uid, r.need)).collect()
+    let mut out: Vec<_> = rows.filter(|r| r.state == "missing").map(|r| (r.uid, Some(r.need))).collect();
+    let subsumed = b.subsumed.as_ref().and_then(|s| subsumed_view(view, s));
+    out.extend(subsumed.as_ref().and_then(frame_to_get).map(|f| (f.to_string(), None)));
+    out
 }
 
 // ------------------------------------------------------------------ reading a pasted build
@@ -266,6 +377,61 @@ fn rank_line(line: &str) -> Option<i64> {
     Some(i64::from(n))
 }
 
+/// What follows `mark` at the start of a line, whatever its capitals.
+fn after<'a>(line: &'a str, mark: &str) -> Option<&'a str> {
+    line.get(..mark.len()).filter(|p| p.eq_ignore_ascii_case(mark)).map(|p| line[p.len()..].trim())
+}
+
+/// The archon shards in lines like "Archon shard: 2 x Tauforged Amber Archon Shard". Only marked
+/// lines count: a copied page also names the shards of other builds.
+fn shard_lines(view: &View, lines: &[&str]) -> Vec<Shards> {
+    let mut out: Vec<Shards> = Vec::new();
+    for l in lines.iter().filter_map(|l| after(l, "archon shard:")) {
+        let (count, name) = l.split_once(" x ").and_then(|(n, name)| Some((n.parse().ok()?, name))).unwrap_or((1, l));
+        let named = |uid: &&String| tasks::shard_name(view, uid).is_some_and(|n| plain(n) == plain(name));
+        if let Some(uid) = view.cat.inventory.keys().find(named) {
+            out.push(Shards { uid: uid.clone(), count });
+        }
+    }
+    sockets(view, out)
+}
+
+/// `shards` as they can be in one Warframe: each kind once, real shards only, no more than fit.
+fn sockets(view: &View, shards: Vec<Shards>) -> Vec<Shards> {
+    let mut left = SOCKETS;
+    let mut out: Vec<Shards> = Vec::new();
+    for s in shards {
+        let count = s.count.clamp(0, left);
+        if count == 0 || tasks::shard_name(view, &s.uid).is_none() {
+            continue;
+        }
+        left -= count;
+        match out.iter_mut().find(|o| o.uid == s.uid) {
+            Some(o) => o.count += count,
+            None => out.push(Shards { count, ..s }),
+        }
+    }
+    out
+}
+
+fn bonuses(texts: impl IntoIterator<Item = String>) -> Vec<String> {
+    let texts = texts.into_iter().map(|t| t.trim().chars().take(MAX_BONUS).collect::<String>());
+    texts.filter(|t| !t.is_empty()).take(SOCKETS as usize).collect()
+}
+
+/// The ability and the slot (0 to 3) in "Helminth: Nourish (replaces Soul Punch, ability 1)", as the
+/// export script writes it, or "Nourish (replaces Soul Punch)", as the page itself does.
+fn helminth_line(line: &str) -> Option<(&str, Option<i64>)> {
+    let marked = after(line, "helminth:");
+    match marked.unwrap_or(line).split_once(" (replaces ") {
+        Some((name, rest)) => {
+            let slot = rest.strip_suffix(')')?.rsplit_once(", ability ").and_then(|(_, n)| n.parse::<i64>().ok());
+            Some((name, slot.map(|n| n - 1).filter(|n| (0..4).contains(n))))
+        }
+        None => marked.map(|name| (name, None)),
+    }
+}
+
 /// The build in what was pasted; an error says what to do instead.
 pub fn read(view: &View, pasted: &PastedBuild) -> Result<BuildDraft, String> {
     let lines: Vec<&str> = pasted.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -319,18 +485,28 @@ pub fn read(view: &View, pasted: &PastedBuild) -> Result<BuildDraft, String> {
         .map(|s| title(s))
         .or_else(|| item.as_ref().map(|u| format!("{} build", view.cat.name_of(u))))
         .unwrap_or_else(|| "New build".to_string());
-    let build = Build { name, url: page.map(|(u, _)| u), item, upgrades, ..Build::default() };
+    let subsumed = lines.iter().filter_map(|l| helminth_line(l)).find_map(|(name, replaces)| {
+        Some(Subsumed { ability: helminth::ability_named(view, name)?.to_string(), replaces })
+    });
+    let shards = shard_lines(view, &lines);
+    let shard_bonuses = bonuses(lines.iter().filter_map(|l| after(l, "shard bonus:")).map(str::to_owned));
+    let build =
+        Build { name, url: page.map(|(u, _)| u), item, upgrades, subsumed, shards, shard_bonuses, ..Build::default() };
     Ok(BuildDraft { build: build_view(view, &build), upgrades: build.upgrades })
 }
 
 /// A build to keep, as the page sends it.
 #[derive(Deserialize, TS)]
 #[ts(export)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveBuild {
     pub name: String,
     pub url: Option<String>,
     pub item: Option<String>,
     pub upgrades: Vec<Upgrade>,
+    pub subsumed: Option<Subsumed>,
+    pub shards: Vec<Shards>,
+    pub shard_bonuses: Vec<String>,
     /// Put what is missing on the farming board.
     pub farm: bool,
 }
@@ -354,7 +530,11 @@ pub fn checked(view: &View, save: SaveBuild, now: f64) -> Result<Build, String> 
         url: save.url.as_deref().and_then(page).map(|(u, _)| u),
         item: save.item.filter(|u| view.cat.items.contains_key(u)),
         upgrades,
-        subsumed: None,
+        subsumed: (save.subsumed)
+            .filter(|s| helminth::ability(view, &s.ability).is_some())
+            .map(|s| Subsumed { replaces: s.replaces.filter(|n| (0..4).contains(n)), ..s }),
+        shards: sockets(view, save.shards),
+        shard_bonuses: bonuses(save.shard_bonuses),
         added: now,
     })
 }
@@ -476,7 +656,7 @@ mod tests {
         let rows: Vec<(&str, i64, i64)> = l.builds[0].rows.iter().map(|r| (r.state, r.have, r.need)).collect();
         assert_eq!(rows, [("missing", 0, 1), ("rank", 1, 1), ("have", 2, 1), ("missing", 4, 21)]);
         assert_eq!((l.builds[0].missing, l.builds[0].to_add), (2, 1));
-        assert_eq!(wanted(&v, &b), [(FLOW.to_string(), 1), (ENERGIZE.to_string(), 21)]);
+        assert_eq!(wanted(&v, &b), [(FLOW.to_string(), Some(1)), (ENERGIZE.to_string(), Some(21))]);
         // A build that has the arcane at rank 1 takes three copies.
         let low = Build { upgrades: vec![Upgrade { uid: ENERGIZE.into(), rank: Some(1) }], ..b };
         assert!(wanted(&v, &low).is_empty());
@@ -522,6 +702,100 @@ mod tests {
     }
 
     #[test]
+    fn the_helminth_ability_is_read_and_its_warframe_farmed() {
+        assert_eq!(helminth_line("Helminth: Nourish (replaces Soul Punch, ability 1)"), Some(("Nourish", Some(0))));
+        assert_eq!(helminth_line("Nourish (replaces Soul Punch)"), Some(("Nourish", None)));
+        assert_eq!(helminth_line("helminth: Roar"), Some(("Roar", None)));
+        assert_eq!(helminth_line("Roar (replaces X, ability 9)"), Some(("Roar", None)));
+        assert_eq!(helminth_line("Terrify"), None);
+        assert_eq!(helminth_line("Ünïcödé…"), None, "no cut inside a letter");
+
+        const NOURISH: &str = "/Lotus/Grendel/Nourish";
+        const GRENDEL: &str = "/Lotus/Grendel";
+        // What Helminth was fed, by the inventory read; `None` for a read without it.
+        let v = |fed: Option<&[&str]>| {
+            let mut v = view(&[], &[], vec![], &[]);
+            let cat = Arc::get_mut(&mut v.cat).unwrap();
+            cat.helminth = helminth::Table {
+                frames: vec![helminth::Frame {
+                    uid: GRENDEL.into(),
+                    name: "Grendel".into(),
+                    abilities: vec![NOURISH.into()],
+                    cost: vec![],
+                }],
+                abilities: vec![helminth::Ability {
+                    uid: NOURISH.into(),
+                    name: "Nourish".into(),
+                    icon: None,
+                    frame: Some(GRENDEL.into()),
+                    rank: None,
+                }],
+            };
+            let helminth = fed.map(|f| crate::sources::Helminth {
+                fed: f.iter().map(|u| u.to_string()).collect(),
+                secretions: IndexMap::new(),
+            });
+            v.inv = Some(Arc::new(Inventory { helminth, ..Inventory::default() }));
+            v
+        };
+        let text = "Steel Fiber\nRank 10\nHelminth: Nourish (replaces Soul Punch, ability 1)";
+        let farmed = |v: &View| {
+            let d = read(v, &PastedBuild { text: text.into(), url: None }).unwrap();
+            let s = d.build.subsumed.unwrap();
+            assert_eq!((s.ability.uid.as_str(), s.replaces), (NOURISH, Some(0)));
+            let subsumed = Some(Subsumed { ability: s.ability.uid, replaces: s.replaces });
+            let save = SaveBuild {
+                name: "N".into(),
+                url: None,
+                item: None,
+                upgrades: d.upgrades,
+                subsumed,
+                shards: vec![],
+                shard_bonuses: vec![],
+                farm: true,
+            };
+            let b = checked(v, save, 1.0).unwrap();
+            (s.ability.unlocked, wanted(v, &b).iter().any(|w| *w == (GRENDEL.to_string(), None)))
+        };
+        assert_eq!(farmed(&v(Some(&[]))), (Some(false), true));
+        assert_eq!(farmed(&v(Some(&[GRENDEL]))), (Some(true), false));
+        assert_eq!(farmed(&v(None)), (None, false), "not known: nothing is put on the board");
+    }
+
+    #[test]
+    fn archon_shards_are_read_from_marked_lines() {
+        const AMBER: &str = "/Lotus/Types/Gameplay/NarmerSorties/ArchonCrystalNiraMythic";
+        const VIOLET: &str = "/Lotus/Types/Gameplay/NarmerSorties/ArchonCrystalVioletMythic";
+        let mut v = view(&[(AMBER, 1)], &[], vec![], &[]);
+        let cat = Arc::get_mut(&mut v.cat).unwrap();
+        for (uid, name) in [(AMBER, "Tauforged Amber Archon Shard"), (VIOLET, "Tauforged Violet Archon Shard")] {
+            let entry = Entry {
+                name: Some(name.into()),
+                icon: None,
+                kind: "Resources",
+                result: None,
+                rank: None,
+                rarity: None,
+                hidden: false,
+            };
+            cat.inventory.insert(uid.to_string(), entry);
+        }
+        let text = "Steel Fiber\nTauforged Amber Archon Shard\nArchon shard: 2 x Tauforged Amber Archon Shard\nArchon shard: 9 x Tauforged Violet Archon Shard\nArchon shard: 1 x Pink Archon Shard\nShard bonus: +75% Casting Speed";
+        let d = read(&v, &PastedBuild { text: text.into(), url: None }).unwrap().build;
+        let rows: Vec<_> = d.shards.iter().map(|s| (s.uid.as_str(), s.need, s.have, s.fused_from.as_deref())).collect();
+        assert_eq!(
+            rows,
+            [
+                (AMBER, 2, 1, Some("three Amber")),
+                (VIOLET, 3, 0, Some("Tauforged Crimson and Tauforged Azure, or three Violet"))
+            ],
+            "five sockets in all"
+        );
+        assert_eq!(d.shard_bonuses, ["+75% Casting Speed"]);
+        assert_eq!(tasks::thing(&v, VIOLET).map(|t| t.kind), Some(Kind::Resource), "it can go on the farming board");
+    }
+
+    #[test]
     fn a_build_to_keep_is_checked() {
         let v = view(&[], &[], vec![], &[]);
         let save = |uids: &[&str], url: &str| SaveBuild {
@@ -529,10 +803,14 @@ mod tests {
             url: Some(url.into()),
             item: Some("/Gone".into()),
             upgrades: build(uids).upgrades,
+            subsumed: Some(Subsumed { ability: "/Gone".into(), replaces: None }),
+            shards: vec![Shards { uid: FLOW.into(), count: 1 }],
+            shard_bonuses: vec![],
             farm: false,
         };
         let b = checked(&v, save(&[FLOW, FLOW, "/Gone"], "javascript:alert(1)"), 5.0).unwrap();
         assert_eq!((b.name.as_str(), b.upgrades.len(), b.url, b.item), ("New build", 1, None, None));
+        assert_eq!((b.subsumed, b.shards), (None, vec![]), "no such ability, and a mod is no shard");
         assert!(checked(&v, save(&["/Gone"], ""), 5.0).is_err());
     }
 }

@@ -1,5 +1,6 @@
 <!-- Builds: mod builds to work towards, which of their mods and arcanes are held, and where the rest come from. -->
 <script lang="ts">
+  import BuildExtras from "../components/BuildExtras.svelte";
   import BuildImport from "../components/BuildImport.svelte";
   import BuildRows from "../components/BuildRows.svelte";
   import Icon from "../components/Icon.svelte";
@@ -32,7 +33,7 @@
 <Page title="Builds" {page}>
   {#snippet children(d)}
     <div class="page">
-      <div class="page-head"><div><h1>Builds</h1><p>Bring in a build from Overframe to see which mods and arcanes you still need and where they come from.</p></div></div>
+      <div class="page-head"><div><h1>Builds</h1><p>Bring in a build from Overframe to see which mods, arcanes, archon shards and Helminth ability it takes, and where to get what you lack.</p></div></div>
       {#if !d.inventoryKnown}<p class="callout">No inventory loaded: every mod and arcane counts as missing unless you set its count by hand.</p>
       {:else if !d.ranksKnown}<p class="callout info">Ranked mods and arcanes are counted from the next inventory read; until then only unranked copies count.</p>{/if}
       <div class="build-page">
@@ -53,6 +54,7 @@
               </div>
             </div>
             <BuildRows rows={b.rows} />
+            <BuildExtras build={b} />
           </section>
         {:else}
           <div class="empty"><b>No builds yet</b>Import one above. What it is missing can go straight on your farming board.</div>

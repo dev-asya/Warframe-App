@@ -115,10 +115,20 @@ pub fn thing(view: &View, uid: &str) -> Option<Thing> {
     Some(Thing { kind: Kind::Resource, image: view.icon_of(uid, &name), name, sub: "Resource".into(), top_rank: None })
 }
 
+/// What the archon shard `uid` is called; `None` for anything else. Nothing is built from shards, so
+/// the resources do not have them.
+pub(crate) fn shard_name<'a>(view: &'a View, uid: &str) -> Option<&'a str> {
+    let named = uid.starts_with("/Lotus/Types/Gameplay/NarmerSorties/ArchonCrystal");
+    view.cat.inventory.get(uid).filter(|_| named)?.name.as_deref().filter(|n| n.ends_with(" Archon Shard"))
+}
+
 /// A resource's name: WFCD's, which the drop tables use too, else the game's own (WFCD lacks
 /// some fish and gems), else the one made from its uid.
 fn resource_name(view: &View, uid: &str) -> Option<String> {
     let cat = &view.cat;
+    if let Some(name) = shard_name(view, uid) {
+        return Some(name.to_string());
+    }
     let made = cat.resources.get(uid)?;
     let own = cat.inventory.get(uid).and_then(|e| e.name.clone());
     Some(cat.names.get(uid).cloned().or(own).unwrap_or_else(|| made.clone()))

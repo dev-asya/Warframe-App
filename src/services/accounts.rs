@@ -340,11 +340,11 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 
 /// Puts mods and arcanes on the board, each with how many copies; one already there asks for the
 /// larger of both. Its default is already the most a build can take.
-fn want(m: &mut accounts::Manual, wanted: Vec<(String, i64)>) {
+fn want(m: &mut accounts::Manual, wanted: Vec<(String, Option<i64>)>) {
     for (uid, copies) in wanted {
         match m.tasks.iter_mut().find(|t| t.uid == uid) {
-            Some(t) => t.target = t.target.map(|n| n.max(copies)),
-            None => m.tasks.push(accounts::Task { uid, target: Some(copies), added: now() }),
+            Some(t) => t.target = t.target.max(copies.filter(|_| t.target.is_some())),
+            None => m.tasks.push(accounts::Task { uid, target: copies, added: now() }),
         }
     }
 }

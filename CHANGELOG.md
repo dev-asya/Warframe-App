@@ -16,9 +16,11 @@
   Honors, Nightwave and other shops. The missing ones can go on the Farming page, where What to
   farm next now covers mods and arcanes too. The app itself never contacts Overframe.
 - **An Export build button for Overframe**, as a script for the Violentmonkey browser extension
-  (`userscripts/overframe-build-export.user.js`). It copies the build's mods and arcanes with
-  their ranks for the Builds page, which counts arcane copies for the build's own rank, and says so
-  when what it finds does not match the build.
+  (`userscripts/overframe-build-export.user.js`). It copies the build's mods and arcanes with their
+  ranks, its archon shards and its Helminth ability for the Builds page, and says so when what it
+  finds does not match the build. The page counts arcane copies for the build's own rank, shows
+  whether the Helminth ability is unlocked and which Warframe to feed for it, and how many of the
+  shards you hold loose. The Warframe and the shards can go on the Farming page.
 - **A Rivens page.** The rivens you own, each stat graded, from the inventory the memory scan or an
   imported file holds. A form to check any other riven: pick the weapon and stats, type the
   numbers at the card's rank, and see the grades, the possible range, what the weapon's rivens sold

@@ -202,7 +202,6 @@ pub fn ability(view: &View, uid: &str) -> Option<AbilityView> {
 }
 
 /// The uid of the ability called `name`, for reading a build.
-#[allow(dead_code)] // The Builds page takes it up once it reads a build's subsumed ability.
 pub fn ability_named<'a>(view: &'a View, name: &str) -> Option<&'a str> {
     view.cat.helminth.named(name).map(|a| a.uid.as_str())
 }

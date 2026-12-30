@@ -1,3 +1,5 @@
+import type { Drop } from "../types/Drop";
+
 // Reading a build out of what was copied from its page (src/builds.rs does the matching).
 
 /** What a copied page says, one text to a line: its words, the names its pictures carry
@@ -24,3 +26,9 @@ export function pageLines(html: string): string {
 
 /** Percent, short: 12.5, 0.38, 0.0021. */
 export const percent = (n: number) => `${n >= 1 ? +n.toFixed(1) : +n.toPrecision(2)}%`;
+
+/** Where something drops, on one line. */
+export function place(d: Drop): string {
+  const real = d.chance * (d.enemyDropChance != null ? d.enemyDropChance / 100 : 1);
+  return [d.location, d.mode === "Enemy" ? "" : d.mode, d.rotation ? `rotation ${d.rotation}` : "", d.stage, percent(real)].filter(Boolean).join(", ");
+}

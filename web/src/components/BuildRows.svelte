@@ -1,21 +1,15 @@
 <!-- The mods and arcanes of a build: held or not, and where the missing ones come from. -->
 <script lang="ts">
   import { openDetails } from "../lib/app.svelte";
-  import { percent } from "../lib/build";
+  import { place } from "../lib/build";
   import { fmt, wiki } from "../lib/format";
   import type { BuildRow } from "../types/BuildRow";
-  import type { Drop } from "../types/Drop";
   import Art from "./Art.svelte";
   import Icon from "./Icon.svelte";
 
   let { rows, onremove }: { rows: BuildRow[]; onremove?: (uid: string) => void } = $props();
   const ORDER: Record<string, number> = { missing: 0, rank: 1, have: 2 };
   const sorted = $derived([...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state]));
-
-  function place(d: Drop): string {
-    const real = d.chance * (d.enemyDropChance != null ? d.enemyDropChance / 100 : 1);
-    return [d.location, d.mode === "Enemy" ? "" : d.mode, d.rotation ? `rotation ${d.rotation}` : "", d.stage, percent(real)].filter(Boolean).join(", ");
-  }
 </script>
 
 <div class="list">

@@ -42,7 +42,7 @@ Linux it runs natively next to the game (no Wine needed for the app itself).
 - **Builds:** paste a copied Overframe build page, or pick mods and arcanes by name, to see what
   you still need, where it comes from, and put it on the Farming page.
   `userscripts/overframe-build-export.user.js`, for Violentmonkey, adds a button to Overframe that
-  copies just the build's mods and arcanes.
+  copies just the build: mods, arcanes, archon shards and Helminth ability.
 - **Helminth:** which Warframes you have fed it and the abilities that gave, which are left, and
   what each takes in parts and secretions. Read from the inventory, or ticked off by hand.
 - **Standing:** rank progress for every syndicate, rank-up costs, what's left of today's daily

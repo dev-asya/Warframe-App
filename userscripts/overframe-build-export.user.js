@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Overframe Build Export
 // @namespace    https://github.com/dev-asya/Warframe-App
-// @version      1.1.0
-// @description  Adds an "Export build" button to Overframe build pages that copies the build's mods and arcanes with their ranks.
+// @version      1.2.0
+// @description  Adds an "Export build" button to Overframe build pages that copies the build's mods, arcanes, archon shards and Helminth ability.
 // @match        https://overframe.gg/*
 // @match        https://www.overframe.gg/*
 // @grant        GM_setClipboard
@@ -263,18 +263,56 @@
   const PROSE =
     'nav, header, footer, script, style, noscript, [class*="guide" i], [class*="description" i], [class*="comment" i], [class*="markdown" i]';
 
-  /** The filled slots, from the data the page carries. Null when it has none for this build:
-   *  after moving from one build to another it can still be the first one's. */
-  function filledSlots() {
+  /** The data the page carries on this build. Null when it has none: after moving from one build to
+   *  another it can still be the first one's. */
+  function pageData() {
     try {
       const page = JSON.parse(document.getElementById("__NEXT_DATA__").textContent);
       const data = page.props.pageProps.data;
       const ids = [data.id, page.query?.id, page.query?.buildId].filter((x) => x != null).map(String);
-      if (!ids.includes(buildId()) || !Array.isArray(data.slots)) return null;
-      return data.slots.filter((s) => s.mod);
+      return ids.includes(buildId()) ? data : null;
     } catch {
       return null;
     }
+  }
+
+  /** The ability the build takes through Helminth, as { name, replaces, slot }; null without one. */
+  function findHelminth() {
+    for (const h of document.querySelectorAll('[class*="AbilitySelector_abilityTooltip__"] h1')) {
+      const [, name, replaces] = plain(h.textContent).match(/^(.+) \(replaces (.+)\)$/) ?? [];
+      if (!name) continue;
+      const icons = [...document.querySelectorAll('[class*="AbilitySelector_abilitySlot__"]')];
+      const icon = icons.find((i) => [...i.querySelectorAll("img")].some((p) => key(p.alt) === key(name)));
+      const slot = icon?.querySelector('[class*="AbilitySelector_abilityHotkey__"]')?.textContent.trim();
+      return { name, replaces, slot: /^[1-4]$/.test(slot ?? "") ? slot : null };
+    }
+    return null;
+  }
+
+  /** The archon shards in the build's own sockets, name -> how many, and what they are set to. The
+   *  page shows those of other builds too, outside the sockets. */
+  function findShards() {
+    const counts = new Map();
+    for (const img of document.querySelectorAll('[class*="ArchonShardSockets_filled__"] img[alt$="Archon Shard"]')) {
+      counts.set(plain(img.alt), (counts.get(plain(img.alt)) ?? 0) + 1);
+    }
+    const texts = document.querySelectorAll('[class*="ArchonShardSockets_summary__"] [class*="ArchonShardSockets_description__"]');
+    return { counts, bonuses: [...texts].map((t) => plain(t.textContent)).filter(Boolean) };
+  }
+
+  /** What the page's data says the build has but was not found on the page. */
+  function missed(data, helminth, shards) {
+    const out = [];
+    let ability = null;
+    try {
+      ability = JSON.parse(atob(data.buildstring))[5]; // [slot, ability], or null
+    } catch {
+      // No data, or in another form: then there is nothing to check against.
+    }
+    if (Array.isArray(ability) && ability[1] && !helminth) out.push("a Helminth ability");
+    const total = [...shards.counts.values()].reduce((a, b) => a + b, 0);
+    if (Array.isArray(data?.shards) && data.shards.length !== total) out.push("archon shards");
+    return out;
   }
 
   /** Whether an element is a word or two inside a sentence, such as a mod named in a guide. */
@@ -345,7 +383,7 @@
       const short = (o) =>
         Object.entries(o ?? {})
           .filter(([k]) => !skip.test(k))
-          .map(([k, v]) => `${k}=${(JSON.stringify(v) ?? "").slice(0, k === "buildstring" ? 3000 : 500)}`)
+          .map(([k, v]) => `${k}=${(JSON.stringify(v) ?? "").slice(0, /^(buildstring|shards)$/.test(k) ? 2000 : 300)}`)
           .join("\n  ");
       const { data, ...rest } = props;
       return `Page data: ${Object.keys(rest).join(", ")}\nBuild data:\n  ${short(data)}`;
@@ -354,23 +392,24 @@
     }
   }
 
-  /** The outermost elements for archon shards and abilities, which the script cannot read yet. */
+  /** The elements around archon shards and abilities, for when those could not be read. */
   function unread() {
-    const all = [...document.querySelectorAll('[class*="abilit" i], [class*="shard" i], [class*="archon" i], [class*="helminth" i], img[src*="shard" i], img[src*="ArchonCrystal" i]')];
-    const outer = all.filter((e) => !e.closest("nav, header, footer") && !e.closest(CARD) && !all.some((o) => o !== e && o.contains(e)));
-    return outer.slice(0, 8).map((e) => `Part: ${html(e, 5000)}`).join("\n") || "Parts: none";
+    const all = [...document.querySelectorAll('[class*="ArchonShardSockets" i], [class*="AbilitySelector" i], [class*="helminth" i]')];
+    const outer = all.filter((e) => !all.some((o) => o !== e && o.contains(e)));
+    return outer.slice(0, 6).map((e) => `Part: ${html(e, 3000)}`).join("\n") || "Parts: none";
   }
 
   /** What to send when the script does not work: how the page is laid out, not who is viewing it. */
-  function report(upgrades, slots) {
+  function report(upgrades, slots, extras) {
     const classes = new Set();
     for (const el of document.querySelectorAll('[class*="mod" i], [class*="arcane" i], [class*="slot" i]')) {
       if (!el.closest("nav, header, footer")) for (const c of el.classList) classes.add(c);
     }
     const cards = ['[class*="Mod_container__"]', '[class*="ArcaneMod_arcaneMod__"]'].map((c) => document.querySelector(c));
     return [
-      `Overframe Build Export 1.1.0, build ${buildId()}`,
+      `Overframe Build Export 1.2.0, build ${buildId()}`,
       `Found: ${upgrades.map((u) => `${u.name} [${u.rank ?? "?"}]`).join(", ") || "none"}`,
+      `Extras: ${extras.join("; ") || "none"}`,
       `Filled slots: ${slots ? JSON.stringify(slots.map((s) => [s.slot_id, s.mod, s.rank])) : "not known"}`,
       `Classes: ${[...classes].slice(0, 150).join(" ")}`,
       `First mod card: ${cards[0] ? html(cards[0], 1500) : "none"}`,
@@ -414,7 +453,7 @@
     root.replaceChildren(button("Export build", run, true));
   }
 
-  function answer(title, text, upgrades, buttons) {
+  function answer(title, text, items, buttons) {
     const box = el("div", {
       font: "14px/1.5 system-ui, sans-serif",
       width: "320px",
@@ -428,9 +467,9 @@
     });
     box.setAttribute("role", "status");
     box.append(el("div", { fontWeight: "700", fontSize: "16px" }, title), el("div", { margin: "6px 0 10px" }, text));
-    if (upgrades.length) {
+    if (items.length) {
       const list = el("ul", { margin: "0 0 12px", paddingLeft: "20px", maxHeight: "240px", overflowY: "auto" });
-      list.append(...upgrades.map((u) => el("li", {}, u.rank === null ? u.name : `${u.name}, rank ${u.rank}`)));
+      list.append(...items.map((i) => el("li", {}, i)));
       box.append(list);
     }
     const row = el("div", { display: "flex", flexWrap: "wrap", gap: "8px" });
@@ -440,17 +479,29 @@
   }
 
   function run() {
-    const slots = filledSlots();
+    const data = pageData();
+    const slots = Array.isArray(data?.slots) ? data.slots.filter((s) => s.mod) : null;
     const { upgrades, sure } = findUpgrades(slots);
     const count = (n) => (n === 1 ? "1 mod or arcane" : `${n} mods and arcanes`);
     const address = `https://overframe.gg${location.pathname}`;
     // The rank has a line of its own: versions of the app that know no ranks skip it.
     const lines = upgrades.flatMap((u) => (u.rank === null ? [u.name] : [u.name, `Rank ${u.rank}`]));
-    const copy = () => GM_setClipboard([address, ...lines].join("\n"), "text/plain");
+    const helminth = findHelminth();
+    const shards = findShards();
+    // Marked lines: versions of the app that do not know them skip them too.
+    const extras = [
+      ...(helminth ? [`Helminth: ${helminth.name} (replaces ${helminth.replaces}${helminth.slot ? `, ability ${helminth.slot}` : ""})`] : []),
+      ...[...shards.counts].map(([name, n]) => `Archon shard: ${n} x ${name}`),
+      ...shards.bonuses.map((b) => `Shard bonus: ${b}`),
+    ];
+    const list = [...upgrades.map((u) => (u.rank === null ? u.name : `${u.name}, rank ${u.rank}`)), ...extras];
+    const lost = missed(data, helminth, shards);
+    const warning = lost.length ? ` The build also has ${lost.join(" and ")} this could not read.` : "";
+    const copy = () => GM_setClipboard([address, ...lines, ...extras].join("\n"), "text/plain");
     const copied = () =>
-      answer("Build copied", `${count(upgrades.length)}. Paste it on the Builds page.`, upgrades, [help]);
+      answer("Build copied", `${count(upgrades.length)}. Paste it on the Builds page.${warning}`, list, [help]);
     const help = button("Copy report", (e) => {
-      GM_setClipboard(report(upgrades, slots), "text/plain");
+      GM_setClipboard(report(upgrades, slots, extras), "text/plain");
       e.target.textContent = "Report copied";
     });
 
@@ -476,7 +527,7 @@
         : expected == null
           ? "The page does not say how many mods the build has, so check this list against it."
           : `The page's data lists ${count(expected)}, but this found ${upgrades.length}. Check the list against the page.`;
-    answer("Not copied yet", why, upgrades, [
+    answer("Not copied yet", why + warning, list, [
       button("Copy anyway", () => {
         copy();
         copied();

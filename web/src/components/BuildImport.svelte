@@ -13,6 +13,7 @@
   import type { PastedBuild } from "../types/PastedBuild";
   import type { SaveBuild } from "../types/SaveBuild";
   import Art from "./Art.svelte";
+  import BuildExtras from "./BuildExtras.svelte";
   import BuildRows from "./BuildRows.svelte";
   import Card from "./Card.svelte";
 
@@ -91,7 +92,9 @@
     const d = form.draft;
     if (!d) return;
     busy = true;
-    const body: SaveBuild = { name: form.name, url: d.build.url, item: d.build.item?.uid ?? null, upgrades: d.upgrades, farm: form.farm };
+    const body: SaveBuild = { name: form.name, url: d.build.url, item: d.build.item?.uid ?? null, upgrades: d.upgrades, farm: form.farm,
+      subsumed: d.build.subsumed ? { ability: d.build.subsumed.ability.uid, replaces: d.build.subsumed.replaces } : null,
+      shards: d.build.shards.map((r) => ({ uid: r.uid, count: r.need })), shardBonuses: d.build.shardBonuses };
     if (await act("builds/save", body, "Build saved")) {
       clear();
       await changed();
@@ -126,6 +129,7 @@
       <p class="muted">Found {b.rows.length} mods and arcanes{b.item ? ` for ${b.item.name}` : ""}. Leave out any that are not part of the build.{form.draft.upgrades.some((u) => u.rank == null) ? " Any without a rank counts to its top rank." : ""}</p>
     </div>
     <BuildRows rows={b.rows} onremove={leaveOut} />
+    <BuildExtras build={b} draft />
     {@render lookup("Add what is not listed")}
     <div class="row wrap" style="margin-top:16px">
       <button class="primary" disabled={busy || !b.rows.length} onclick={save}>Save build</button>
