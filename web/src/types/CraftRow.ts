@@ -9,4 +9,8 @@ craft: boolean, pinned: boolean, image: string | null, masteryReq: number, quant
 /**
  * Needs met, of `need`.
  */
-have: number, need: number, buildable: boolean, parts: Array<CraftPart>, };
+have: number, need: number, buildable: boolean, 
+/**
+ * As `CraftableRow::progress`.
+ */
+progress: number, parts: Array<CraftPart>, };

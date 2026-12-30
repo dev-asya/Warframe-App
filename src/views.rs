@@ -273,6 +273,8 @@ pub struct CraftableRow {
     pub need: i64,
     pub complete: bool,
     pub buildable: bool,
+    /// How much of everything the build takes is held, 0 to 1 (`progress_of`).
+    pub progress: f64,
 }
 
 #[derive(Serialize, TS)]
@@ -293,6 +295,8 @@ pub struct CraftRow {
     pub have: usize,
     pub need: usize,
     pub buildable: bool,
+    /// As `CraftableRow::progress`.
+    pub progress: f64,
     pub parts: Vec<CraftPart>,
 }
 
@@ -762,6 +766,17 @@ pub(crate) fn match_rank(name: &str, q: &str, tokens: &[&str]) -> Option<u8> {
         return Some(2);
     }
     n.contains(q).then_some(3)
+}
+
+/// How far along a build is, 0 to 1, from (held, needed) of each blueprint, part, item and
+/// resource it takes. Each counts the same, so 7,500 Salvage does not drown out one Forma.
+fn progress_of(needs: impl Iterator<Item = (i64, i64)>) -> f64 {
+    let (mut sum, mut n) = (0.0, 0);
+    for (have, need) in needs {
+        sum += if need > 0 { (have as f64 / need as f64).clamp(0.0, 1.0) } else { 1.0 };
+        n += 1;
+    }
+    if n == 0 { 0.0 } else { sum / f64::from(n) }
 }
 
 impl View {
@@ -1354,6 +1369,13 @@ impl View {
                     need,
                     complete: have >= need,
                     buildable,
+                    progress: progress_of(it.components.iter().map(|c| {
+                        let held = match c.kind {
+                            ComponentKind::Item => self.owned(&c.uid).unwrap_or(0),
+                            _ => self.count(&c.uid),
+                        };
+                        (held, c.count)
+                    })),
                 },
             ));
         }
@@ -1401,6 +1423,7 @@ impl View {
                     have: met,
                     need,
                     buildable: met == need,
+                    progress: progress_of(parts.iter().map(|p| (p.have, p.need))),
                     parts,
                 };
                 (-(met as f64 / need as f64), row)
@@ -2234,6 +2257,13 @@ mod tests {
             OtherMastery { star_chart: 63 + 24 + 1000, steel_path: 24 + 1000, railjack: 16_500, drifter: 3000 }
         );
         assert_eq!(m.total(), 21_611);
+    }
+
+    #[test]
+    fn progress_counts_each_need_the_same() {
+        assert_eq!(progress_of([(1, 1), (0, 7500)].into_iter()), 0.5);
+        assert_eq!(progress_of([(9, 1), (50, 100)].into_iter()), 0.75, "a surplus makes up for nothing");
+        assert_eq!(progress_of(std::iter::empty()), 0.0);
     }
 
     #[test]
