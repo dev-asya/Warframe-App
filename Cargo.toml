@@ -29,8 +29,9 @@ ts-rs = { version = "12", features = ["indexmap-impl", "serde-json-impl", "no-se
 # a watched inventory file.
 notify = { version = "8", default-features = false }
 # Outgoing HTTPS: reqwest on rustls with ring and the bundled Mozilla roots (no system TLS library,
-# the same on Linux and Windows).
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# the same on Linux and Windows). gzip: the world state is asked for once a minute, and its JSON
+# shrinks to a fraction.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # SHA-256 of the prepared game data (the same ring rustls uses).
 ring = "0.17"
