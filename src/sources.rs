@@ -335,6 +335,10 @@ pub struct Inventory {
     /// no `Upgrades`, and in an inventory saved before 0.8.0, which did not keep them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upgrades: Option<IndexMap<String, Vec<i64>>>,
+    /// The unveiled rivens held, with their rolls. `None` when the payload had no `Upgrades`, and
+    /// in an inventory saved before these were read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rivens: Option<Vec<RivenRoll>>,
     pub mastery_rank: Option<i64>,
     /// Star chart and intrinsics, when the payload has them (an imported file does; a memory
     /// capture does when its head survived).
@@ -351,6 +355,21 @@ pub struct Inventory {
     pub sections: usize,
     #[serde(default)]
     pub source: Option<String>,
+}
+
+/// An unveiled riven as the game stores it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RivenRoll {
+    /// The uid of the weapon it is for.
+    pub weapon: String,
+    pub rank: i64,
+    pub rerolls: i64,
+    pub mastery: i64,
+    /// The game's name for the slot polarity (`AP_ATTACK`).
+    pub polarity: Option<String>,
+    /// The game's tag of each stat, and where in its roll window it landed (0 lowest, 1 highest).
+    pub positives: Vec<(String, f64)>,
+    pub negatives: Vec<(String, f64)>,
 }
 
 /// A change to an account's inventory made after the inventory was read: a reward the player
@@ -434,18 +453,37 @@ fn oid_time(v: &Value) -> Option<f64> {
     i64::from_str_radix(oid.get(..8)?, 16).ok().map(|t| t as f64)
 }
 
-/// The rank in an `Upgrades` entry's fingerprint. The game stores the fingerprint as JSON inside
-/// a string (`"{\"lvl\":5}"`); other tools may write it as an object. No `lvl` means rank 0.
-fn upgrade_rank(fingerprint: &Value) -> i64 {
-    let parsed;
-    let obj = match fingerprint {
-        Value::String(s) => {
-            parsed = serde_json::from_str::<Value>(s).unwrap_or_default();
-            &parsed
-        }
-        other => other,
+/// An `Upgrades` entry's fingerprint. The game stores it as JSON inside a string
+/// (`"{\"lvl\":5}"`); other tools may write it as an object.
+fn fingerprint(entry: &Value) -> Value {
+    match &entry["UpgradeFingerprint"] {
+        Value::String(s) => serde_json::from_str(s).unwrap_or_default(),
+        other => other.clone(),
+    }
+}
+
+/// The rolls in a riven's fingerprint. `None` for a riven still veiled, which has none.
+fn riven_roll(fingerprint: &Value) -> Option<RivenRoll> {
+    // A roll is stored as an integer between 0 and 2^30 - 1 across the stat's window.
+    let rolls = |key: &str| -> Vec<(String, f64)> {
+        let list = fingerprint[key].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        list.iter()
+            .filter_map(|b| {
+                let roll = int(&b["Value"]) as f64 / f64::from(0x3FFF_FFFF);
+                Some((b["Tag"].as_str()?.to_string(), roll.clamp(0.0, 1.0)))
+            })
+            .collect()
     };
-    int(&obj["lvl"]).max(0)
+    let positives = rolls("buffs");
+    (!positives.is_empty()).then(|| RivenRoll {
+        weapon: fingerprint["compat"].as_str().unwrap_or("").to_string(),
+        rank: int(&fingerprint["lvl"]).clamp(0, 8),
+        rerolls: int(&fingerprint["rerolls"]).max(0),
+        mastery: int(&fingerprint["lvlReq"]).max(0),
+        polarity: fingerprint["pol"].as_str().map(str::to_owned),
+        positives,
+        negatives: rolls("curses"),
+    })
 }
 
 /// Epoch seconds from DE's date field: Mongo extended JSON, or a bare number in ms or seconds.
@@ -507,10 +545,16 @@ pub fn parse_inventory(data: &Value) -> Result<Inventory> {
         let mut ranks: IndexMap<String, Vec<i64>> = IndexMap::new();
         for e in list {
             if let Some(t) = e["ItemType"].as_str().filter(|t| !t.is_empty()) {
-                ranks.entry(t.to_string()).or_default().push(upgrade_rank(&e["UpgradeFingerprint"]));
+                ranks.entry(t.to_string()).or_default().push(int(&fingerprint(e)["lvl"]).max(0));
             }
         }
         ranks
+    });
+    let rivens = data["Upgrades"].as_array().map(|list| {
+        list.iter()
+            .filter(|e| e["ItemType"].as_str().is_some_and(|t| t.contains(crate::rivens::UID_PART)))
+            .filter_map(|e| riven_roll(&fingerprint(e)))
+            .collect()
     });
     let currencies = Currencies {
         platinum: data["PremiumCredits"].as_i64(),
@@ -526,6 +570,7 @@ pub fn parse_inventory(data: &Value) -> Result<Inventory> {
         currencies,
         mods,
         upgrades,
+        rivens,
         mastery_rank: data["PlayerLevel"].as_i64(),
         progress: progress_from(data),
         standing: standing_from(data),
@@ -687,6 +732,35 @@ mod tests {
         assert_eq!(ranks["/Mods/Bare"], [0]);
         assert_eq!(inv.counts["/Mods/Flow"], 2, "unranked copies stay counted stacks");
         assert_eq!(inv.mods, 8);
+    }
+
+    #[test]
+    fn unveiled_rivens_keep_their_rolls() {
+        const RIVEN: &str = "/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare";
+        let print = json!({
+            "compat": "/Torid", "lvl": 3, "lvlReq": 12, "rerolls": 7, "pol": "AP_ATTACK",
+            "buffs": [{"Tag": "WeaponFireIterationsMod", "Value": 0x3FFF_FFFF}, {"Tag": "WeaponCritChanceMod", "Value": 0}],
+            "curses": [{"Tag": "WeaponZoomFovMod", "Value": 0x1FFF_FFFF}]
+        });
+        let inv = parse_inventory(&json!({
+            "MiscItems": [],
+            "Upgrades": [
+                {"ItemType": RIVEN, "UpgradeFingerprint": print.to_string()},
+                {"ItemType": RIVEN, "UpgradeFingerprint": "{\"challenge\":{\"Type\":\"/X\"}}"},
+                {"ItemType": "/Mods/Fiber", "UpgradeFingerprint": "{\"lvl\":10}"}
+            ]
+        }))
+        .unwrap();
+        let rivens = inv.rivens.expect("the payload has Upgrades");
+        assert_eq!(rivens.len(), 1, "a veiled riven has no rolls");
+        let r = &rivens[0];
+        assert_eq!((r.weapon.as_str(), r.rank, r.rerolls, r.mastery), ("/Torid", 3, 7, 12));
+        assert_eq!(
+            r.positives,
+            [("WeaponFireIterationsMod".to_string(), 1.0), ("WeaponCritChanceMod".to_string(), 0.0)]
+        );
+        assert!((r.negatives[0].1 - 0.5).abs() < 1e-6);
+        assert_eq!(parse_inventory(&json!({"MiscItems": []})).unwrap().rivens, None, "unknown, not none");
     }
 
     #[test]

@@ -1383,7 +1383,7 @@ pre.lines:empty { display: none; }
 .task-name { font: 600 var(--t-16) / 1.2 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .task-note { font-size: var(--t-13); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* ------------------------------------------------------------------ market: the last riven */
+/* ------------------------------------------------------------------ rivens */
 .riv-head { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
 .riv-weapon { font: 660 var(--t-24) / 1.1 var(--font); font-stretch: 112%; }
 .riv-overall, .riv-grade { font: 660 var(--t-18) / 1 var(--font); font-stretch: 87.5%; }
@@ -1401,6 +1401,21 @@ pre.lines:empty { display: none; }
 .riv-roll { flex-basis: 100%; height: 4px; border-radius: 2px; background: var(--raise-2); position: relative; overflow: hidden; }
 .riv-roll i { display: block; height: 100%; }
 .riv-roll b { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--ground); }
+/* The rivens held, a card each: the stats line up at the bottom of a row of cards. */
+.riv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+.riv-card { display: flex; flex-direction: column; min-width: 0; padding: 16px 18px; border-radius: var(--r-card); background: var(--card); }
+.riv-card .riv-head { gap: 12px; margin-bottom: 8px; }
+.riv-card .riv-weapon { font-size: var(--t-18); }
+.riv-card .riv-stats { flex: 1; align-content: start; }
+.riv-card .riv-stat { padding: 7px 0; }
+.riv-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+/* The form: a stat, its number, and what it could have rolled. */
+.riv-form { display: grid; gap: 14px; }
+.riv-form label.field { display: grid; gap: 6px; font-size: var(--t-13); color: var(--muted); }
+.riv-line { display: grid; grid-template-columns: minmax(0, 1fr) 96px 132px; gap: 8px; align-items: center; }
+.riv-line input { width: 100%; }
+.riv-line .range { font-size: var(--t-13); color: var(--muted); white-space: nowrap; }
+@media (max-width: 640px) { .riv-line { grid-template-columns: minmax(0, 1fr) 96px; } .riv-line .range { grid-column: 1 / -1; } }
 .riv-roll.a i { background: var(--done); }
 .riv-roll.b i { background: var(--now); }
 .riv-roll.c i { background: var(--short); }

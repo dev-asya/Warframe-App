@@ -991,7 +991,19 @@ pub(crate) async fn fetch_cached_from<T: Send + 'static>(
 
 // Riven base values are per weapon class, not per WFCD category: shotguns sit inside Primary,
 // zaws report productCategory "Pistols", archwing guns are "SpaceGuns".
-fn riven_class(kind: Option<&str>, product: Option<&str>, category: &str) -> &'static str {
+fn riven_class(uid: &str, kind: Option<&str>, product: Option<&str>, category: &str) -> &'static str {
+    // Companion weapons are all "Primary" to WFCD, but take the rivens of what they are.
+    if product == Some("SentinelWeapons") {
+        return if uid.contains("Melee") || uid.contains("Glaive") {
+            "melee"
+        } else if uid.contains("Shotgun") {
+            "shotgun"
+        } else if uid.contains("Pistol") {
+            "pistol"
+        } else {
+            "rifle"
+        };
+    }
     if matches!(category, "Arch-Gun" | "Arch-Melee") || matches!(product, Some("SpaceGuns" | "SpaceMelee")) {
         "archgun"
     } else if category == "Melee" || product == Some("Melee") || kind == Some("Zaw Component") {
@@ -1330,7 +1342,7 @@ pub fn build(raw: &IndexMap<String, Value>) -> Catalog {
                     image: str_of(&x["imageName"]).map(str::to_owned),
                     disposition: x["omegaAttenuation"].as_f64(),
                     dispo_dots: x["disposition"].as_i64(),
-                    riven_class: riven_class(kind, str_of(&x["productCategory"]), &category).to_string(),
+                    riven_class: riven_class(uid, kind, str_of(&x["productCategory"]), &category).to_string(),
                     category,
                     components: Vec::new(),
                     set_slug: None,
@@ -1672,6 +1684,16 @@ impl Catalog {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn companion_weapons_take_the_rivens_of_what_they_are() {
+        let class = |uid| riven_class(uid, Some("Companion Weapon"), Some("SentinelWeapons"), "Primary");
+        assert_eq!(class("/Lotus/Types/Friendly/Pets/ZanukaPets/ZanukaPetMeleeWeaponPS"), "melee");
+        assert_eq!(class("/Lotus/Types/Sentinels/SentinelWeapons/SentGlaiveWeapon"), "melee");
+        assert_eq!(class("/Lotus/Types/Sentinels/SentinelWeapons/SentShotgun"), "shotgun");
+        assert_eq!(class("/Lotus/Types/Sentinels/SentinelWeapons/BurstLaserPistol"), "pistol");
+        assert_eq!(class("/Lotus/Types/Sentinels/SentinelWeapons/LaserRifle"), "rifle");
+    }
 
     struct TestCache(PathBuf);
 

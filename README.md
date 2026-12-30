@@ -37,7 +37,8 @@ Linux it runs natively next to the game (no Wine needed for the app itself).
   with the screen.
 - **Riven grades:** press a key with a riven card on screen (cycling it, or its own screen) and a
   panel beside the card grades every stat, shows where each roll landed, and what rivens with the
-  same positives are listed for on warframe.market. The last riven read is also on the Market page.
+  same positives are listed for on warframe.market. The last riven read is also on the Rivens page, with the
+  rivens you own (from the inventory), a form to check any other, and what each weapon's sell for.
 - **Standing:** rank progress for every syndicate, rank-up costs, what's left of today's daily
   limits, medallions you hold, and what each syndicate's offerings are worth in platinum.
 - **Mastery, prime sets, relics:** filterable lists with the parts you have and where to farm the

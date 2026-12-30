@@ -18,6 +18,7 @@ use crate::difflib::py_round;
 use crate::gamedata::{Catalog, Item};
 use crate::net;
 use crate::now;
+use crate::sources::{Inventory, RivenRoll};
 
 /// How a stat's number is shown on the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,12 +74,26 @@ pub struct Stat {
     pub inverted: bool,
 }
 
+impl Stat {
+    /// Whether a riven of this weapon class can have the stat as a negative (or a positive), as
+    /// the game export has it: guns can lose damage, melee weapons cannot.
+    fn can_be(&self, class: usize, negative: bool) -> bool {
+        match self.sign {
+            Sign::Either => !(negative && class == MELEE && self.name == "Damage"),
+            Sign::PositiveOnly => !negative,
+            Sign::NegativeOnly => negative,
+        }
+    }
+}
+
+const MELEE: usize = 4;
+
 /// Every riven attribute and its base value, from wiki.warframe.com's Riven Mods page ("Base
 /// Values" and "Spliced Values", both taken from DE's Public Export ExportUpgrades_en.json).
 #[rustfmt::skip]
 pub static STATS: &[Stat] = &[
     // The 32 regular attributes.
-    Stat { name: "Damage", unit: Unit::Percent, base: [Some(165.0), Some(164.7), Some(219.6), Some(99.9), Some(164.7)], sign: Sign::PositiveOnly, spliced: false, inverted: false },
+    Stat { name: "Damage", unit: Unit::Percent, base: [Some(165.0), Some(164.7), Some(219.6), Some(99.9), Some(164.7)], sign: Sign::Either, spliced: false, inverted: false },
     Stat { name: "Multishot", unit: Unit::Percent, base: [Some(90.0), Some(119.7), Some(119.7), Some(60.3), None], sign: Sign::Either, spliced: false, inverted: false },
     Stat { name: "Critical Chance", unit: Unit::Percent, base: [Some(149.99), Some(90.0), Some(149.99), Some(99.9), Some(180.0)], sign: Sign::Either, spliced: false, inverted: false },
     Stat { name: "Critical Damage", unit: Unit::Percent, base: [Some(119.997), Some(90.0), Some(90.0), Some(80.1), Some(90.0)], sign: Sign::Either, spliced: false, inverted: false },
@@ -106,7 +121,7 @@ pub static STATS: &[Stat] = &[
     Stat { name: "Combo Duration", unit: Unit::Seconds, base: [None, None, None, None, Some(8.1)], sign: Sign::Either, spliced: false, inverted: false },
     Stat { name: "Finisher Damage", unit: Unit::Percent, base: [None, None, None, None, Some(119.7)], sign: Sign::Either, spliced: false, inverted: false },
     Stat { name: "Heavy Attack Efficiency", unit: Unit::Percent, base: [None, None, None, None, Some(73.44)], sign: Sign::Either, spliced: false, inverted: false },
-    Stat { name: "Initial Combo", unit: Unit::Count, base: [None, None, None, None, Some(24.5)], sign: Sign::Either, spliced: false, inverted: false },
+    Stat { name: "Initial Combo", unit: Unit::Count, base: [None, None, None, None, Some(24.5)], sign: Sign::PositiveOnly, spliced: false, inverted: false },
     Stat { name: "Slide Critical Chance", unit: Unit::Percent, base: [None, None, None, None, Some(120.0)], sign: Sign::Either, spliced: false, inverted: false },
     Stat { name: "Additional Combo Count Chance", unit: Unit::Percent, base: [None, None, None, None, Some(58.77)], sign: Sign::PositiveOnly, spliced: false, inverted: false },
     Stat { name: "Chance to Gain Combo Count", unit: Unit::Percent, base: [None, None, None, None, Some(104.85)], sign: Sign::NegativeOnly, spliced: false, inverted: false },
@@ -121,7 +136,7 @@ pub static STATS: &[Stat] = &[
     Stat { name: "Heavy Attack Wind Up Speed", unit: Unit::Percent, base: [None, None, None, None, Some(119.7)], sign: Sign::PositiveOnly, spliced: true, inverted: false },
     Stat { name: "Magnetic Damage", unit: Unit::Percent, base: [Some(90.0), Some(90.0), Some(90.0), Some(90.0), Some(90.0)], sign: Sign::PositiveOnly, spliced: true, inverted: false },
     Stat { name: "Melee Damage On Heavy Attack", unit: Unit::Percent, base: [None, None, None, None, Some(119.7)], sign: Sign::PositiveOnly, spliced: true, inverted: false },
-    Stat { name: "Parry Angle", unit: Unit::Percent, base: [None, None, None, None, Some(81.0)], sign: Sign::Either, spliced: true, inverted: false },
+    Stat { name: "Parry Angle", unit: Unit::Percent, base: [None, None, None, None, Some(81.0)], sign: Sign::PositiveOnly, spliced: true, inverted: false },
     Stat { name: "Radiation Damage", unit: Unit::Percent, base: [Some(90.0), Some(90.0), Some(90.0), Some(90.0), Some(90.0)], sign: Sign::PositiveOnly, spliced: true, inverted: false },
     Stat { name: "Reload While Holstered", unit: Unit::Percent, base: [Some(90.0), Some(90.0), Some(90.0), None, None], sign: Sign::Either, spliced: true, inverted: false },
     Stat { name: "Slam Attack Damage", unit: Unit::Percent, base: [None, None, None, None, Some(119.7)], sign: Sign::PositiveOnly, spliced: true, inverted: false },
@@ -175,6 +190,74 @@ pub static WORDING: &[(&str, &str)] = &[
     ("weakpoint critical chance", "Weakpoint Critical Chance"),
     ("weak point critical chance", "Weakpoint Critical Chance"),
 ];
+
+/// What every riven's uid contains.
+pub const UID_PART: &str = "/Upgrades/Mods/Randomized/";
+
+/// The game's tag of each stat, its name here, and the start and end it gives a riven's name.
+/// From the game export (warframe-public-export-plus) and warframe.market's riven attributes,
+/// 2026-12-30.
+#[rustfmt::skip]
+static TAGS: &[(&str, &str, &str, &str)] = &[
+    ("ComboDurationMod", "Combo Duration", "tempi", "nem"),
+    ("SlideAttackCritChanceMod", "Slide Critical Chance", "pleci", "nent"),
+    ("WeaponAmmoEfficiency", "Ammo Efficiency", "parci", "pia"),
+    ("WeaponAmmoMaxMod", "Ammo Maximum", "ampi", "bin"),
+    ("WeaponArmorPiercingDamageMod", "Puncture Damage", "insi", "cak"),
+    ("WeaponBlastDamageMod", "Blast Damage", "fraga", "tus"),
+    ("WeaponClipMaxMod", "Magazine Capacity", "arma", "tin"),
+    ("WeaponCorrosiveDamageMod", "Corrosive Damage", "cori", "or"),
+    ("WeaponCritChanceMod", "Critical Chance", "crita", "cron"),
+    ("WeaponCritDamageMod", "Critical Damage", "acri", "tis"),
+    ("WeaponDamageAmountMod", "Damage", "visi", "ata"),
+    ("WeaponElectricityDamageMod", "Electricity Damage", "vexi", "tio"),
+    ("WeaponFactionDamageCorpus", "Damage to Corpus", "manti", "tron"),
+    ("WeaponFactionDamageGrineer", "Damage to Grineer", "argi", "con"),
+    ("WeaponFactionDamageInfested", "Damage to Infested", "pura", "ada"),
+    ("WeaponFactionDamageOrokin", "Damage to Orokin", "effi", "tas"),
+    ("WeaponFactionDamageScaldra", "Damage to Scaldra", "exsi", "llo"),
+    ("WeaponFactionDamageTechrot", "Damage to Techrot", "muti", "gia"),
+    ("WeaponFireDamageMod", "Heat Damage", "igni", "pha"),
+    ("WeaponFireIterationsMod", "Multishot", "sati", "can"),
+    ("WeaponFireRateMod", "Fire Rate / Attack Speed", "croni", "dra"),
+    ("WeaponFreezeDamageMod", "Cold Damage", "geli", "do"),
+    ("WeaponGasDamageMod", "Gas Damage", "cali", "fel"),
+    ("WeaponImpactDamageMod", "Impact Damage", "magna", "ton"),
+    ("WeaponMagazineReloadHolstered", "Reload While Holstered", "parci", "pia"),
+    ("WeaponMagneticDamageMod", "Magnetic Damage", "magni", "bra"),
+    ("WeaponMeleeComboBonusOnHitMod", "Additional Combo Count Chance", "laci", "nus"),
+    ("WeaponMeleeComboEfficiencyMod", "Heavy Attack Efficiency", "forti", "us"),
+    ("WeaponMeleeComboInitialBonusMod", "Initial Combo", "para", "um"),
+    ("WeaponMeleeComboPointsOnHitMod", "Chance to Gain Combo Count", "", ""),
+    ("WeaponMeleeDamageMod", "Damage", "visi", "ata"),
+    ("WeaponMeleeFactionDamageCorpus", "Damage to Corpus", "manti", "tron"),
+    ("WeaponMeleeFactionDamageGrineer", "Damage to Grineer", "argi", "con"),
+    ("WeaponMeleeFactionDamageInfested", "Damage to Infested", "pura", "ada"),
+    ("WeaponMeleeFinisherDamageMod", "Finisher Damage", "exi", "cta"),
+    ("WeaponMeleeHeavyAttackChargeMod", "Heavy Attack Wind Up Speed", "laci", "nus"),
+    ("WeaponMeleeHeavyAttackDamageMod", "Melee Damage On Heavy Attack", "laci", "nus"),
+    ("WeaponMeleeParryAngleMod", "Parry Angle", "laci", "nus"),
+    ("WeaponMeleeRangeIncMod", "Range", "locti", "tor"),
+    ("WeaponMeleeSlamDamageMod", "Slam Attack Damage", "laci", "nus"),
+    ("WeaponProcTimeMod", "Status Duration", "deci", "des"),
+    ("WeaponProjectileSpeedMod", "Projectile Speed", "conci", "nak"),
+    ("WeaponPunctureDepthMod", "Punch Through", "lexi", "nok"),
+    ("WeaponRadiationDamageMod", "Radiation Damage", "radi", "lo"),
+    ("WeaponRecoilReductionMod", "Recoil", "zeti", "mag"),
+    ("WeaponReloadSpeedMod", "Reload Speed", "feva", "tak"),
+    ("WeaponSlashDamageMod", "Slash Damage", "sci", "sus"),
+    ("WeaponStatusDamage", "Status Damage", "plaga", "mna"),
+    ("WeaponStunChanceMod", "Status Chance", "hexa", "dex"),
+    ("WeaponToxinDamageMod", "Toxin Damage", "toxi", "tox"),
+    ("WeaponViralDamageMod", "Viral Damage", "cari", "sco"),
+    ("WeaponWeakpointCriticalChance", "Weakpoint Critical Chance", "exiti", "eus"),
+    ("WeaponWeakpointDamage", "Weakpoint Damage", "eni", "vo"),
+    ("WeaponZoomFovMod", "Zoom", "hera", "lis"),
+];
+
+fn tag(tag: &str) -> Option<&'static (&'static str, &'static str, &'static str, &'static str)> {
+    TAGS.iter().find(|t| t.0 == tag)
+}
 
 pub fn stat(name: &str) -> Option<&'static Stat> {
     STATS.iter().find(|s| s.name.eq_ignore_ascii_case(name))
@@ -263,7 +346,7 @@ fn class_index(item: &Item) -> usize {
         "shotgun" => 1,
         "pistol" => 2,
         "archgun" => 3,
-        "melee" => 4,
+        "melee" => MELEE,
         _ => 0,
     }
 }
@@ -277,6 +360,9 @@ pub struct StatRow {
     pub centre: f64,
     pub max: f64,
     pub spliced: bool,
+    /// It can roll as a positive, and as a negative.
+    pub positive: bool,
+    pub negative: bool,
     #[serde(rename = "negMin", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub neg_min: Option<f64>,
@@ -307,6 +393,8 @@ pub fn stat_table(item: &Item, positives: u8, negatives: u8) -> Vec<StatRow> {
                 centre: py_round(centre, 2),
                 max: py_round(centre * (1.0 + VARIANCE), 2),
                 spliced: s.spliced,
+                positive: s.can_be(ix, false),
+                negative: s.can_be(ix, true),
                 neg_min: neg.map(|c| py_round(c * (1.0 - VARIANCE), 2)),
                 neg_centre: neg.map(|c| py_round(c, 2)),
                 neg_max: neg.map(|c| py_round(c * (1.0 + VARIANCE), 2)),
@@ -347,6 +435,26 @@ pub fn grade_roll(
     negatives: u8,
     is_negative: bool,
 ) -> Option<Graded> {
+    grade_scaled(item, stat_name, value, positives, negatives, is_negative, 1.0)
+}
+
+/// How much a riven's stats grow from `rank` to rank 8, the highest.
+pub fn rank_scale(rank: u8) -> f64 {
+    9.0 / (f64::from(rank.min(8)) + 1.0)
+}
+
+/// `grade_roll` for a value printed below the highest rank: `scale` (`rank_scale`) brings it, and
+/// the rounding it was printed with, up to rank 8.
+pub fn grade_scaled(
+    item: &Item,
+    stat_name: &str,
+    value: f64,
+    positives: u8,
+    negatives: u8,
+    is_negative: bool,
+    scale: f64,
+) -> Option<Graded> {
+    let value = value * scale;
     let s = stat(stat_name)?;
     let base = s.base[class_index(item)]?;
     let dispo = item.disposition?;
@@ -358,12 +466,15 @@ pub fn grade_roll(
     let mag = value.abs();
     // A negative is better when it is smaller, so the sign of the deviation flips.
     let dev = if is_negative { (centre - mag) / centre } else { (mag - centre) / centre } * 100.0;
-    let sign_conflict = matches!((s.sign, is_negative), (Sign::PositiveOnly, true) | (Sign::NegativeOnly, false));
+    let sign_conflict = !s.can_be(class_index(item), is_negative);
     // The card prints a rounded value: on a small stat (a metre of range) that rounding alone
     // moves it several percent, so the window is widened by it.
-    let out_of_range = (mag - centre).abs() > centre * VARIANCE + s.unit.rounding() + 1e-9;
+    let out_of_range = (mag - centre).abs() > centre * VARIANCE + s.unit.rounding() * scale + 1e-9;
     let minus = is_negative != s.inverted;
-    let printed = format!("{}{mag}{}", if minus { "\u{2212}" } else { "+" }, s.unit.suffix());
+    // The card's own precision; it only matters for a value that was worked out (a lower rank, a
+    // roll from the inventory).
+    let shown = py_round(mag, 1);
+    let printed = format!("{}{shown}{}", if minus { "\u{2212}" } else { "+" }, s.unit.suffix());
     Some(Graded {
         stat: s.name,
         value,
@@ -376,6 +487,142 @@ pub fn grade_roll(
         out_of_range,
         sign_conflict,
     })
+}
+
+/// The grade of the average roll over all stats; none without stats.
+pub fn overall(stats: &[Graded]) -> Option<&'static str> {
+    (!stats.is_empty()).then(|| grade_for(stats.iter().map(|g| g.deviation).sum::<f64>() / stats.len() as f64))
+}
+
+/// An unveiled riven in the inventory, graded. Its values are those of rank 8.
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct OwnedRiven {
+    pub weapon: String,
+    /// The riven's own name ("Visi-critacron").
+    pub name: String,
+    pub image: Option<String>,
+    pub class: String,
+    pub disposition: Option<f64>,
+    pub dots: Option<i64>,
+    pub rank: i64,
+    pub rerolls: i64,
+    pub mastery: i64,
+    pub polarity: Option<&'static str>,
+    pub positives: u8,
+    pub negatives: u8,
+    pub stats: Vec<Graded>,
+    /// The grade of the average roll, and that average's deviation.
+    pub overall: Option<&'static str>,
+    pub deviation: f64,
+}
+
+#[derive(Clone, Debug, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct OwnedRivens {
+    /// The inventory says which rivens are held. False without one, and for one read before
+    /// rivens were kept.
+    pub known: bool,
+    /// Rivens still veiled.
+    pub veiled: i64,
+    /// Unveiled rivens whose weapon or stats this app's data does not have.
+    pub unreadable: usize,
+    pub rows: Vec<OwnedRiven>,
+}
+
+/// The name the game gives a riven: its stats' syllables, the best roll first
+/// ("Visi-critacron", "Satitis").
+fn riven_name(positives: &[(String, f64)]) -> String {
+    let mut sorted: Vec<_> = positives.iter().filter_map(|(t, roll)| Some((tag(t)?, *roll))).collect();
+    sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut name = String::new();
+    for (i, (t, _)) in sorted.iter().enumerate() {
+        if i > 0 && i + 1 < sorted.len() {
+            name.push('-');
+        }
+        name.push_str(if i + 1 == sorted.len() { t.3 } else { t.2 });
+    }
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+fn polarity_name(ap: &str) -> Option<&'static str> {
+    Some(match ap {
+        "AP_ATTACK" => "Madurai",
+        "AP_DEFENSE" => "Vazarin",
+        "AP_TACTIC" => "Naramon",
+        _ => return None,
+    })
+}
+
+fn owned_riven(catalog: &Catalog, r: &RivenRoll) -> Option<OwnedRiven> {
+    // Two rivens name the type their weapons are built from, not the weapon.
+    let weapon = match r.weapon.as_str() {
+        "/Lotus/Weapons/Tenno/Shotgun/QuadShotgunBase" => "/Lotus/Weapons/Tenno/Shotgun/QuadShotgun",
+        "/Lotus/Weapons/Tenno/Melee/Dagger/DarkDaggerBase" => "/Lotus/Weapons/Tenno/Melee/Dagger/DarkDagger",
+        uid => uid,
+    };
+    let it = catalog.items.get(weapon)?;
+    let (pos, neg) = (r.positives.len() as u8, r.negatives.len() as u8);
+    let (bonus, malus) = multipliers(pos, neg)?;
+    let rolls = r.positives.iter().map(|p| (p, false)).chain(r.negatives.iter().map(|n| (n, true)));
+    let stats = rolls
+        .map(|((t, roll), negative)| {
+            let s = stat(tag(t)?.1)?;
+            let centre = s.base[class_index(it)]? * it.disposition? * if negative { malus.abs() } else { bonus };
+            grade_roll(it, s.name, centre * (1.0 - VARIANCE + 2.0 * VARIANCE * roll), pos, neg, negative)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(OwnedRiven {
+        weapon: it.name.clone(),
+        name: riven_name(&r.positives),
+        image: crate::gamedata::image_url(it.image.as_deref()),
+        class: it.riven_class.clone(),
+        disposition: it.disposition.map(|d| py_round(d, 3)),
+        dots: it.dispo_dots,
+        rank: r.rank,
+        rerolls: r.rerolls,
+        mastery: r.mastery,
+        polarity: r.polarity.as_deref().and_then(polarity_name),
+        positives: pos,
+        negatives: neg,
+        overall: overall(&stats),
+        deviation: py_round(stats.iter().map(|g| g.deviation).sum::<f64>() / stats.len() as f64, 3),
+        stats,
+    })
+}
+
+/// The rivens in the inventory, the best rolled first.
+pub fn owned(catalog: &Catalog, inv: Option<&Inventory>) -> OwnedRivens {
+    let Some((inv, rolls)) = inv.and_then(|i| Some((i, i.rivens.as_ref()?))) else {
+        return OwnedRivens { known: false, veiled: 0, unreadable: 0, rows: Vec::new() };
+    };
+    let mut rows: Vec<OwnedRiven> = rolls.iter().filter_map(|r| owned_riven(catalog, r)).collect();
+    rows.sort_by(|a, b| b.deviation.total_cmp(&a.deviation).then_with(|| a.weapon.cmp(&b.weapon)));
+    // Veiled ones are a stack, or an upgrade without rolls once its challenge is known.
+    let stacks: i64 = inv.counts.iter().filter(|(uid, _)| uid.contains(UID_PART)).map(|(_, n)| n).sum();
+    let single: usize =
+        inv.upgrades.iter().flatten().filter(|(uid, _)| uid.contains(UID_PART)).map(|(_, copies)| copies.len()).sum();
+    OwnedRivens {
+        known: true,
+        veiled: stacks + single.saturating_sub(rolls.len()) as i64,
+        unreadable: rolls.len() - rows.len(),
+        rows,
+    }
+}
+
+/// The names a weapon's rivens may be traded under: its own, then that of the weapon it is a
+/// variant of (a Boltor Prime takes Boltor rivens).
+pub fn traded_names(weapon: &str) -> Vec<&str> {
+    const BEFORE: [&str; 13] = [
+        "Prisma ", "Mara ", "Kuva ", "Tenet ", "Coda ", "Telos ", "Synoid ", "Secura ", "Rakta ", "Sancti ", "Vaykor ",
+        "Dex ", "Mk1-",
+    ];
+    const AFTER: [&str; 3] = [" Prime", " Vandal", " Wraith"];
+    let mut names = vec![weapon];
+    names.extend(BEFORE.iter().find_map(|p| weapon.strip_prefix(p)));
+    names.extend(AFTER.iter().find_map(|s| weapon.strip_suffix(s)));
+    names
 }
 
 /// The (positives, negatives) a riven was rolled with, from the stats read off its card, and how
@@ -566,7 +813,8 @@ pub fn traded(weapon: &str, platform: Platform) -> Option<Traded> {
             }
         }
     }
-    let p = cached?.data.get(weapon)?.clone();
+    let cached = cached?;
+    let p = traded_names(weapon).into_iter().find_map(|n| cached.data.get(n))?.clone();
     let (unrolled, rerolled) = (riven_prices(&p["unrolled"]), riven_prices(&p["rerolled"]));
     (unrolled.is_some() || rerolled.is_some()).then_some(Traded { unrolled, rerolled })
 }
@@ -588,12 +836,14 @@ pub struct RivenRow {
 
 /// Every weapon that takes a riven, with its traded riven prices (`market`).
 pub fn rows(catalog: &Catalog, prices: &serde_json::Map<String, Value>) -> Vec<RivenRow> {
+    // Two entries of one name are one weapon to the player; the first is the one looked up by name.
+    let mut seen = std::collections::HashSet::new();
     let mut out: Vec<(f64, RivenRow)> = catalog
         .items
         .values()
         .filter_map(|it| {
-            let dispo = it.disposition.filter(|d| *d != 0.0)?;
-            let p = prices.get(&it.name).cloned().unwrap_or(Value::Null);
+            let dispo = it.disposition.filter(|d| *d != 0.0).filter(|_| seen.insert(it.name.to_lowercase()))?;
+            let p = traded_names(&it.name).into_iter().find_map(|n| prices.get(n)).cloned().unwrap_or(Value::Null);
             let dots = it.dispo_dots.unwrap_or(0) as usize;
             Some((
                 py_round(dispo, 3),
@@ -626,6 +876,71 @@ mod tests {
     fn every_stat_has_a_market_slug() {
         let slugs: std::collections::HashSet<_> = STATS.iter().map(|s| market_slug(s.name).expect(s.name)).collect();
         assert_eq!(slugs.len(), STATS.len());
+    }
+
+    #[test]
+    fn every_tag_names_a_stat_and_every_stat_has_a_tag() {
+        for t in TAGS {
+            assert!(stat(t.1).is_some(), "{} points at unknown stat {}", t.0, t.1);
+        }
+        for s in STATS {
+            assert!(TAGS.iter().any(|t| t.1 == s.name), "no tag for {}", s.name);
+        }
+    }
+
+    #[test]
+    fn owned_rivens_are_graded_from_their_stored_rolls() {
+        let mut cat = Catalog::default();
+        let mut it = weapon("rifle", 1.0);
+        it.name = "Torid".into();
+        cat.items.insert("/Torid".into(), it);
+        let roll = |t: &str, r: f64| (t.to_string(), r);
+        let mut inv = Inventory::default();
+        assert!(!owned(&cat, Some(&inv)).known, "saved before rivens were kept");
+        let riven = RivenRoll {
+            weapon: "/Torid".into(),
+            rank: 0,
+            positives: vec![
+                roll("WeaponCritChanceMod", 0.2),
+                roll("WeaponDamageAmountMod", 1.0),
+                roll("WeaponFireIterationsMod", 0.5),
+            ],
+            negatives: vec![roll("WeaponRecoilReductionMod", 0.0)],
+            ..RivenRoll::default()
+        };
+        let unknown = RivenRoll { weapon: "/Nope".into(), ..riven.clone() };
+        inv.rivens = Some(vec![riven, unknown]);
+        inv.upgrades = Some([(format!("/Lotus{UID_PART}LotusRifleRandomModRare"), vec![0, 0, 0])].into());
+        inv.counts.insert(format!("/Lotus{UID_PART}RawRifleRandomMod"), 2);
+        let o = owned(&cat, Some(&inv));
+        assert_eq!((o.known, o.veiled, o.unreadable, o.rows.len()), (true, 3, 1, 1));
+        let r = &o.rows[0];
+        assert_eq!(r.name, "Visi-saticron", "the best roll names it first");
+        // Damage 165 x 0.9375 x 1.1, the best roll; multishot 90 x 0.9375, the middle one.
+        assert_eq!(r.stats[1].printed, "+170.2%");
+        assert_eq!(r.stats[1].grade, "A+");
+        assert_eq!(r.stats[2].printed, "+84.4%");
+        // The smallest negative is the best, and worse recoil is printed as an increase.
+        assert_eq!((r.stats[3].grade, r.stats[3].printed.as_str()), ("A+", "+60.8%"));
+        assert!(r.stats.iter().all(|g| !g.out_of_range && !g.sign_conflict));
+    }
+
+    #[test]
+    fn a_low_rank_card_grades_like_the_same_card_at_the_highest() {
+        let w = weapon("rifle", 1.0);
+        // Damage 165 x 0.9375 at rank 8 is 154.7%; at rank 0 a ninth of it, printed 17.2%.
+        let g = grade_scaled(&w, "Damage", 17.2, 3, 1, false, rank_scale(0)).unwrap();
+        assert!(g.deviation.abs() < 0.5 && !g.out_of_range, "{}", g.deviation);
+        assert_eq!(g.printed, "+154.8%");
+        // Punch through 2.7 x 0.9375 x 1.1 at rank 0 is 0.309 m, printed 0.3: rounding, not an error.
+        assert!(!grade_scaled(&w, "Punch Through", 0.3, 3, 1, false, rank_scale(0)).unwrap().out_of_range);
+    }
+
+    #[test]
+    fn a_variant_is_traded_as_its_base_weapon() {
+        assert_eq!(traded_names("Boltor Prime"), ["Boltor Prime", "Boltor"]);
+        assert_eq!(traded_names("Kuva Bramma"), ["Kuva Bramma", "Bramma"]);
+        assert_eq!(traded_names("Torid"), ["Torid"]);
     }
 
     #[test]
@@ -689,6 +1004,7 @@ mod tests {
         let w = weapon("melee", 1.0);
         assert!(grade_roll(&w, "Damage", 500.0, 2, 0, false).unwrap().out_of_range);
         assert!(grade_roll(&w, "Damage", -20.0, 2, 1, true).unwrap().sign_conflict);
+        assert!(!grade_roll(&weapon("rifle", 1.0), "Damage", -80.0, 2, 1, true).unwrap().sign_conflict, "guns can");
         assert!(grade_roll(&w, "Multishot", 50.0, 2, 0, false).is_none(), "melee cannot roll multishot");
     }
 

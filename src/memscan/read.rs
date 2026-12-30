@@ -60,6 +60,7 @@ const KEEP_KEYS: [&str; 48] = [
     "ItemCount",
     "CompletionDate",
     // A ranked mod's or arcane's rank, as a JSON string inside its `Upgrades` entry: {"lvl": 5}.
+    // A riven's also holds its weapon and rolls.
     "UpgradeFingerprint",
     // Syndicate standing: [{"Tag", "Standing", "Title"}], and the focus left today.
     "Affiliations",

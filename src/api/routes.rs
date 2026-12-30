@@ -45,6 +45,7 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
         .route("/api/history", get(|s: State<Engine>| view(s, |e| Ok(e.history()))))
         .route("/api/riven", get(riven_table))
         .route("/api/rivens", get(|State(e): State<Engine>| async move { answer(e.rivens().await) }))
+        .route("/api/rivens/owned", get(|s: State<Engine>| view(s, |e| Ok(e.owned_rivens()))))
         .route("/api/fissures", get(|State(e): State<Engine>| async move { answer(e.fissures().await) }))
         .route("/api/standing", get(|State(e): State<Engine>| async move { answer(e.standing().await) }))
         .route("/api/syndicate", get(syndicate))
@@ -153,6 +154,12 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
         .route(
             "/api/riven/grade",
             post(|s: State<Engine>, Typed(b): Typed<crate::app::GradeRequest>| view(s, move |e| e.grade_riven(&b))),
+        )
+        .route(
+            "/api/riven/listings",
+            post(|State(e): State<Engine>, Typed(b): Typed<crate::app::ListingsRequest>| async move {
+                answer(e.riven_listings(&b).await)
+            }),
         )
         .route(
             "/api/window/show",

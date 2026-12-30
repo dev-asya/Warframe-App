@@ -4,6 +4,11 @@
 
 ### Added
 
+- **A Rivens page.** The rivens you own, each stat graded, from the inventory the memory scan or an
+  imported file holds. A form to check any other riven: pick the weapon and stats, type the
+  numbers at the card's rank, and see the grades, the possible range, what the weapon's rivens sold
+  for and what warframe.market lists with the same positives. Riven prices and disposition for
+  every weapon. The last riven read from the screen moved here from the Market page.
 - **What is safe to sell, on the Inventory page.** Blueprints and parts that cannot be traded are
   marked once their equipment and everything built from it is mastered, and arcanes below the top
   rank once you hold one at it. Not marked: what is pinned or on the Farming page, what a syndicate
@@ -75,6 +80,9 @@
 
 ### Fixed
 
+- **Riven grading of negative damage and companion weapons.** Guns can lose damage; that was
+  flagged as a misread sign. Sweeper, Burst Laser, Deconstructor and the Hound melee weapons were
+  graded with rifle values. Prime and other variants now find their weapon's riven prices.
 - **76 pieces of equipment took their blueprint for a resource**, and 75 of them were missing from
   the Foundry page: Ack & Brunt, Ignis, Opticor, Nukor, Helios and other clan research, Grineer,
   Corpus and Infested gear, and Zaw, Kitgun and K-Drive parts. Vinquibus counted as ready to build

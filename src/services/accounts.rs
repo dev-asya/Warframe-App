@@ -1101,7 +1101,9 @@ impl AccountService {
     /// The sync time and section count of an account's inventory, to tell a capture of the same
     /// sync from a new one.
     pub fn inventory_sync(&self, key: &str) -> Option<(Option<f64>, usize)> {
-        self.data.read().get(key).and_then(|a| a.inventory.as_ref().map(|i| (i.synced_at, i.sections)))
+        // One saved before rivens were kept misses them: the same sync has something new for it.
+        let whole = |i: &&Arc<Inventory>| i.upgrades.is_none() || i.rivens.is_some();
+        self.data.read().get(key).and_then(|a| a.inventory.as_ref().filter(whole).map(|i| (i.synced_at, i.sections)))
     }
 
     // ------------------------------------------------------------ what the user sets by hand

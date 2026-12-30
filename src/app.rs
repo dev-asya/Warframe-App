@@ -25,7 +25,7 @@ use crate::config::Settings;
 use crate::db::{Db, Legacy};
 use crate::difflib::py_round;
 use crate::eelog::{self, LogEvent};
-use crate::market::Market;
+use crate::market::{Market, RivenListings};
 use crate::rivens::{self, Graded};
 use crate::services::accounts::{AccountRow, AccountService, Event, ShownAccount};
 use crate::services::catalog::CatalogStore;
@@ -651,17 +651,42 @@ impl App {
         // A missing count means the common 3+1, but a legitimate 0 negatives must stay 0, or a
         // 3+0 riven is graded against the wrong multiplier.
         let (pos, neg) = (body.positives.unwrap_or(3), body.negatives.unwrap_or(1));
+        let scale = rivens::rank_scale(body.rank.unwrap_or(8));
         let graded: Vec<Graded> = body
             .stats
             .iter()
-            .filter_map(|st| rivens::grade_roll(it, &st.stat, st.value, pos, neg, st.negative))
+            .filter_map(|st| rivens::grade_scaled(it, &st.stat, st.value, pos, neg, st.negative, scale))
             .collect();
         Ok(RivenGrades {
             weapon: it.name.clone(),
             disposition: it.disposition.map(|d| py_round(d, 3)),
             dots: it.dispo_dots,
+            overall: rivens::overall(&graded),
             stats: graded,
         })
+    }
+
+    /// The rivens in the inventory, graded.
+    pub fn owned_rivens(&self) -> rivens::OwnedRivens {
+        let view = self.accounts.view();
+        rivens::owned(&view.cat, view.inv.as_deref())
+    }
+
+    /// What warframe.market lists for rivens of a weapon with at least these positives.
+    pub async fn riven_listings(&self, body: &ListingsRequest) -> Result<RivenListings> {
+        let cat = self.catalog.get();
+        let it = cat
+            .item_by_name(&body.weapon)
+            .filter(|i| i.disposition.is_some_and(|d| d != 0.0))
+            .ok_or_else(|| UserError::new("No riven data for that weapon."))?;
+        let positives: Vec<&str> = body.positives.iter().filter_map(|s| rivens::market_slug(s)).collect();
+        if positives.is_empty() || positives.len() != body.positives.len() || positives.len() > 3 {
+            return Err(UserError::new("Pick one to three positive stats to look for.").into());
+        }
+        self.market
+            .riven_listings(&it.uid, &it.name, &positives)
+            .await
+            .map_err(|e| UserError::new(format!("No listings: {e:#}")).into())
     }
 
     pub fn rewards(&self) -> Option<Arc<RewardResult>> {
@@ -1027,6 +1052,8 @@ pub struct RivenGrades {
     pub disposition: Option<f64>,
     pub dots: Option<i64>,
     pub stats: Vec<Graded>,
+    /// The grade of the average roll.
+    pub overall: Option<&'static str>,
 }
 
 /// The hotkeys as the compositor would bind them, for Settings.
@@ -1060,8 +1087,20 @@ pub struct GradeRequest {
     #[serde(default)]
     #[ts(optional)]
     pub negatives: Option<u8>,
+    /// The rank the values were read at; 8, the highest, when absent.
+    #[serde(default)]
+    #[ts(optional)]
+    pub rank: Option<u8>,
     #[serde(default)]
     pub stats: Vec<RolledStat>,
+}
+
+/// Rivens to look up on warframe.market: the weapon, and the positive stats they must have.
+#[derive(serde::Deserialize, TS)]
+#[ts(export)]
+pub struct ListingsRequest {
+    pub weapon: String,
+    pub positives: Vec<String>,
 }
 
 #[derive(serde::Deserialize, TS)]

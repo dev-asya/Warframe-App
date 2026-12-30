@@ -806,8 +806,7 @@ impl ScanService {
         let (pos, neg, unread) = rivens::infer_counts(it, &readings);
         let stats: Vec<Graded> =
             read.stats.iter().filter_map(|s| rivens::grade_roll(it, s.stat, s.value, pos, neg, s.negative)).collect();
-        let overall = (!stats.is_empty())
-            .then(|| rivens::grade_for(stats.iter().map(|g| g.deviation).sum::<f64>() / stats.len() as f64));
+        let overall = rivens::overall(&stats);
         // From the cache, read off the async threads; a stale copy is refreshed behind it.
         let (name, platform) = (it.name.clone(), settings.platform);
         let traded = blocking(move || rivens::traded(&name, platform)).await.ok().flatten();

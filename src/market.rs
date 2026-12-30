@@ -598,8 +598,10 @@ impl Market {
     async fn riven_weapon_slug(&self, uid: &str, name: &str) -> Option<String> {
         let find_in = |weapons: &[Value]| {
             let by = |f: &dyn Fn(&Value) -> bool| weapons.iter().find(|w| f(w)).and_then(|w| w["slug"].as_str());
+            let named =
+                |name: &str| by(&|w| w["i18n"]["en"]["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)));
             by(&|w| w["gameRef"].as_str() == Some(uid))
-                .or_else(|| by(&|w| w["i18n"]["en"]["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name))))
+                .or_else(|| crate::rivens::traded_names(name).into_iter().find_map(named))
                 .map(str::to_owned)
         };
         if let Some((t, weapons)) = self.riven_weapons.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
