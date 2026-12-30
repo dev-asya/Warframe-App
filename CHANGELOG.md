@@ -33,6 +33,9 @@
 
 ### Changed
 
+- **Fissures and World load sooner.** The world state is downloaded as the app starts, compressed,
+  and goes on downloading when you switch pages meanwhile (that used to start it over). An app
+  started again within the hour shows the last world state at once while the new one arrives.
 - **The memory scan runs only at a login and at loading screens.** It no longer runs when it is
   switched on, when the app starts beside a running game, or at a mission's end screen.
 - **The drop tables come from WFCD's repository when drops.warframestat.us does not answer**,
