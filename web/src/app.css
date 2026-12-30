@@ -27,10 +27,10 @@
   --line: #28334f;
   --line-2: #44527a;
   /* Text. */
-  --text: #f6f2e8;
-  --text-2: #d2d7e4;
-  --muted: #a9b3cc;
-  --faint: #97a2bf;
+  --text: #fffdf7;
+  --text-2: #e6eaf4;
+  --muted: #c3cce0;
+  --faint: #b1bbd4;
   /* What is chosen: solid ivory with dark ink. */
   --chosen: #f3ecdb;
   --chosen-ink: #171d30;
@@ -452,7 +452,7 @@ select {
   appearance: none;
   padding-right: 30px;
   cursor: pointer;
-  background: var(--well) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a9b3cc' stroke-width='2' stroke-linecap='round'><path d='M6 9l6 6 6-6'/></svg>") no-repeat right 9px center / 13px;
+  background: var(--well) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c3cce0' stroke-width='2' stroke-linecap='round'><path d='M6 9l6 6 6-6'/></svg>") no-repeat right 9px center / 13px;
 }
 select option { background: var(--raise); color: var(--text); }
 input[type=number] { width: 88px; }
