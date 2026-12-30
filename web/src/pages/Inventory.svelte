@@ -1,7 +1,7 @@
 <!-- Inventory: everything the last memory scan (or imported file) holds - resources, mods,
      arcanes, relics, parts, fish, decorations, equipment - searchable, with the game's icons. -->
 <script lang="ts" module>
-  const st = $state({ q: "", kind: "", sort: "name" as "name" | "count" | "value", tradable: false, spare: false, limit: 240 });
+  const st = $state({ q: "", kind: "", sort: "name" as "name" | "count" | "value", tradable: false, spare: false, safe: false, limit: 240 });
 </script>
 
 <script lang="ts">
@@ -16,7 +16,7 @@
   import type { Summary } from "../types/Summary";
 
   let { S }: { S: Summary } = $props();
-  const page = loader<InventoryView>("inventory", ["inventory", "catalog"]);
+  const page = loader<InventoryView>("inventory", ["inventory", "catalog", "prices", "tasks"]);
   // Equipment kinds from the catalog, gathered under one chip; the details panel knows them,
   // parts and relics too.
   const EQUIPMENT = new Set(["Warframes", "Primary", "Secondary", "Melee", "Sentinels", "SentinelWeapons", "Archwing", "Arch-Gun",
@@ -38,7 +38,7 @@
 
   const rows = $derived.by(() => {
     const ql = st.q.toLowerCase();
-    const out = (page.data?.items ?? []).filter((x) => (!st.kind || group(x.kind) === st.kind) && (!st.tradable || x.slug) && (!st.spare || spare(x)) &&
+    const out = (page.data?.items ?? []).filter((x) => (!st.kind || group(x.kind) === st.kind) && (!st.tradable || x.slug) && (!st.spare || spare(x)) && (!st.safe || x.safe > 0) &&
       (!ql || x.name.toLowerCase().includes(ql) || x.kind.toLowerCase().includes(ql)));
     out.sort(st.sort === "count" ? (a, b) => b.count - a.count
       : st.sort === "value" ? (a, b) => value(b) - value(a) || (b.ducats || 0) - (a.ducats || 0)
@@ -58,9 +58,10 @@
   {:else}<span class="inv-pic none"></span>{/if}
   <span class="inv-body"><span class="inv-name">{x.name}</span>
     <span class="inv-meta"><span class="inv-kind">{x.kind}</span>
-      {#if x.price != null}<span class="plat" title="Lowest sell order, each">{fmt(x.price)}</span>{/if}
+      {#if x.price != null}<span class="plat" title={x.kind === "Arcanes" ? "Lowest sell order for an unranked copy" : "Lowest sell order, each"}>{fmt(x.price)}</span>{/if}
       {#if x.ducats}<span class="duc" title="Ducats each">{fmt(x.ducats)}</span>{/if}
-      {#if x.keep}<span class="inv-keep" title="Builds still to make consume {fmt(x.keep)}">Keep {fmt(x.keep)}</span>{/if}</span></span>
+      {#if x.keep}<span class="inv-keep" title="Builds still to make consume {fmt(x.keep)}">Keep {fmt(x.keep)}</span>{/if}</span>
+    {#if x.safe}<span class="inv-safe" title={x.kind === "Arcanes" ? "You hold one at the top rank; these are below it" : "Cannot be traded, and everything it goes into is mastered"}>{x.safe < x.count ? `${fmt(x.safe)} safe to sell` : "Safe to sell"}</span>{/if}</span>
   <span class="inv-count">{x.count > 1 || !EQUIPMENT.has(x.kind) ? fmt(x.count) : ""}</span>
 {/snippet}
 
@@ -90,6 +91,7 @@
           <Seg options={SORTS} bind:value={st.sort} label="Sort" />
           <label class="check"><input type="checkbox" bind:checked={st.tradable} />Tradable</label>
           <label class="check" title="Mastered equipment you hold more copies of than the builds still to make need. Mastery stays with the account; check each copy's upgrades before selling."><input type="checkbox" bind:checked={st.spare} onchange={() => (st.limit = 240)} />Mastered, not needed</label>
+          <label class="check" title="Blueprints and parts that cannot be traded and whose equipment is mastered, with everything built from it. Arcanes below the top rank when you hold one at the top. Never anything pinned, on the Farming page or needed for a syndicate rank."><input type="checkbox" bind:checked={st.safe} onchange={() => (st.limit = 240)} />Safe to sell</label>
           <span class="count">{fmt(rows.length)} shown</span>
         </div>
         <div class="kind-chips">

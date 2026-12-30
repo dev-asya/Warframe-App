@@ -206,6 +206,8 @@ pub struct PartRecipe {
     pub quantity: i64,
     pub credits: Option<i64>,
     pub seconds: Option<i64>,
+    /// Whether the blueprint can be traded, when the export says.
+    pub tradable: Option<bool>,
     pub ingredients: Vec<CraftNeed>,
 }
 
@@ -1203,6 +1205,7 @@ pub fn build(raw: &IndexMap<String, Value>) -> Catalog {
                     quantity: recipe["num"].as_i64().filter(|n| *n > 0).unwrap_or(1),
                     credits: recipe["buildPrice"].as_i64().filter(|n| *n >= 0),
                     seconds: recipe["buildTime"].as_i64().filter(|n| *n >= 0),
+                    tradable: recipe["tradable"].as_bool(),
                     ingredients,
                 },
             );

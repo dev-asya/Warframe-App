@@ -128,6 +128,9 @@ pub struct InventoryRow {
     /// Copies that builds still to make consume, down their chains (two Bronco Prime for an
     /// Akbronco Prime).
     pub keep: i64,
+    /// Copies nothing needs any more (`selling.rs`): parts of mastered equipment that cannot be
+    /// traded, and arcanes below a copy at the top rank.
+    pub safe: i64,
 }
 
 #[derive(Serialize, TS)]
@@ -936,29 +939,32 @@ impl View {
 
     /// Everything in the inventory: equipment and every counted stack, with a name, a picture,
     /// the kind it is filed under and, for what can be traded, its cached price and ducats.
-    /// Prices are never requested from here: a page of 1,300 rows would flood the queue.
+    /// Only arcanes ask for a fresh price: a page of 1,300 rows would flood the queue.
     pub fn inventory(&self) -> InventoryView {
         let Some(inv) = self.inv.as_deref() else {
             return InventoryView { items: Vec::new(), source: None, imported: None, currencies: None };
         };
         let consumers = self.consumers();
+        let selling = crate::selling::Selling::new(self);
         let mut rows: Vec<InventoryRow> = Vec::new();
         let mut row = |uid: &str, count: i64| {
             let (name, kind, image) = self.inventory_entry(uid);
             let slug = self.market.slug_for(Some(uid), None, Some(&name));
             let known = slug.as_deref().is_some_and(|s| self.market.name(s).is_some());
             let slug = slug.filter(|_| known);
+            let arcane = kind == "Arcanes";
             rows.push(InventoryRow {
                 uid: uid.to_string(),
                 name,
                 kind,
                 count,
                 image,
-                price: self.price(slug.as_deref(), false),
+                price: self.price(slug.as_deref(), arcane),
                 ducats: self.market.ducats(slug.as_deref()),
                 slug,
                 mastered: self.cat.items.get(uid).map(|it| self.item_status(it).status == "mastered"),
                 keep: self.copies_to_keep(uid, &consumers),
+                safe: selling.safe(uid, count),
             });
         };
         for (uid, e) in &inv.equipment {
