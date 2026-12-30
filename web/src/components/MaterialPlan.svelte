@@ -60,7 +60,7 @@
       <span class="grow"></span>
       {#if c.need}<span class={c.have != null && c.have < c.need ? "warn-text" : "muted"}>Credits: {c.have == null ? "" : `${fmt(c.have)} / `}{fmt(c.need)}{c.have != null && c.have < c.need ? `, ${fmt(c.need - c.have)} short` : ""}</span>{/if}
     </div>
-    <p class="muted material-lead">All tasks added up, so nothing you hold is counted twice. Keep what is listed as covered: a task needs it.</p>
+    <p class="muted material-lead">All tasks added up, so nothing you hold is counted twice. Keep what is listed as covered: a task needs it. For what is crafted, such as Fieldron or alloys, the ingredients of the missing ones are listed too.</p>
     <ScanToggle />
     {#if !data.inventoryKnown}<p class="callout">No inventory loaded: type in what you hold, or have it read above.</p>{/if}
     {#if data.unranked.length}<p class="callout info">Your rank with {data.unranked.join(", ")} is not read yet, so this counts the first rank. Link your account in Settings to use your own.</p>{/if}
@@ -75,7 +75,7 @@
               <div class="s wrap">{m.uses.map((u) => `${u.name}: ${fmt(u.count)}`).join(" · ")}</div></div>
             <span class="material-status {m.have == null ? 'muted' : covered(m) ? 'lotus' : 'warn-text'}">
               {#if m.have == null}Count unknown
-              {:else if m.have < m.need}{fmt(m.need - m.have)} to find
+              {:else if m.have < m.need}{fmt(m.need - m.have)} to {m.crafted ? "craft" : "find"}
               {:else if m.have === m.need}Keep all {fmt(m.need)}
               {:else}Keep {fmt(m.need)}, {fmt(m.have - m.need)} spare{/if}</span>
             <label class="material-held"><input type="number" min="0" step="1" value={m.have} aria-label="{m.name} held" onchange={(e) => setHeld(m, e.currentTarget)} /><span>/ {fmt(m.need)}</span></label>

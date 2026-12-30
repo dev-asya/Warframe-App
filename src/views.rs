@@ -518,6 +518,8 @@ pub struct ItemDetail {
     /// Copies the builds still to make consume, down their chains.
     pub keep: i64,
     pub resources: Vec<Ingredient>,
+    /// The crafting tree, when something it takes is crafted itself.
+    pub craft: Option<crate::crafting::CraftPlan>,
     pub disposition: Option<f64>,
     pub dots: Option<i64>,
     #[serde(flatten)]
@@ -791,7 +793,7 @@ impl View {
     }
 
     /// A resource something consumes, with what is held when anything has counted it.
-    fn ingredient(&self, uid: &str, name: &str, count: i64) -> Ingredient {
+    pub(crate) fn ingredient(&self, uid: &str, name: &str, count: i64) -> Ingredient {
         Ingredient {
             uid: uid.to_string(),
             name: name.to_string(),
@@ -1917,6 +1919,7 @@ impl View {
                     .filter(|c| c.kind == ComponentKind::Resource)
                     .map(|c| self.ingredient(&c.uid, &c.name, c.count))
                     .collect(),
+                craft: crate::crafting::plan(self, it),
                 disposition: it.disposition.map(|d| py_round(d, 3)),
                 dots: it.dispo_dots,
                 status: st,
