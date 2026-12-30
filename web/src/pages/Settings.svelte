@@ -135,7 +135,7 @@
             <div class="row" style="margin-top:8px"><input type="text" class="acc-id" placeholder="Account id (24 characters, 0-9 a-f)" spellcheck="false" style="width:300px" bind:value={linkIds[""]} />
               <button onclick={() => link(linkIds[""] ?? "", null)}>Link</button></div>
           {:else}
-            <p class="muted" style="margin:0 0 10px;font-size:13.5px">Every account that logs in on this machine gets its own profile, inventory, counts and pins. The window follows the game: when it logs in to an account, that account is shown. Switch with the account button at the top of the sidebar.</p>
+            <p class="muted" style="margin:0 0 10px;font-size:13.5px">Every account that logs in on this machine gets its own profile, inventory, counts and pins. The window follows the game: when it logs in to an account, that account is shown. Switch with the account button at the top right.</p>
             <div class="acct-list">
               {#each S.accounts as a (a.key)}
                 <div class="acct-row" class:on={a.active}>

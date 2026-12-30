@@ -11,26 +11,26 @@ export type NavItem = {
   /** A count beside its name in the sidebar. */
   badge?: (S: Summary) => number;
   badgeTitle?: (n: number) => string;
-  /** The first page of a group: the sidebar leaves space above it. */
-  group?: boolean;
+  /** On the first page of a group: the group's name, shown above it. */
+  group?: string;
 };
 
 export const NAV: NavItem[] = [
   { id: "home", title: "Overview", icon: "home" },
-  { id: "mastery", title: "Mastery", icon: "mastery", group: true },
+  { id: "mastery", title: "Mastery", icon: "mastery", group: "Collection" },
   { id: "primes", title: "Prime sets", icon: "primes" },
   { id: "relics", title: "Relics", icon: "relics" },
-  { id: "fissures", title: "Fissures", icon: "fissures", group: true },
+  { id: "fissures", title: "Fissures", icon: "fissures", group: "Star chart" },
   { id: "world", title: "World", icon: "world" },
   { id: "standing", title: "Standing", icon: "standing" },
-  { id: "foundry", title: "Foundry", icon: "foundry", group: true },
+  { id: "foundry", title: "Foundry", icon: "foundry", group: "Craft and trade" },
   { id: "market", title: "Market", icon: "market" },
   {
     id: "farming", title: "Farming", icon: "tasks",
     badge: (S) => S.tasks.done, badgeTitle: (n) => `${n} farming task${n === 1 ? "" : "s"} done`,
   },
   { id: "inventory", title: "Inventory", icon: "inventory" },
-  { id: "settings", title: "Settings", icon: "settings", group: true },
+  { id: "settings", title: "Settings", icon: "settings" },
 ];
 
 /** The key that opens a page: 1-9 for the first nine, 0 for Settings. */

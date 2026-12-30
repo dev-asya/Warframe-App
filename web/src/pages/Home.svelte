@@ -8,6 +8,7 @@
   import Icon from "../components/Icon.svelte";
   import Img from "../components/Img.svelte";
   import Plat from "../components/Plat.svelte";
+  import Ring from "../components/Ring.svelte";
   import TimeStrip from "../components/TimeStrip.svelte";
   import { act } from "../lib/api";
   import { changed, clock, openDetails } from "../lib/app.svelte";
@@ -129,16 +130,19 @@
   {/if}
 
   <header class="status">
-    <span title={mr == null ? "Mastery rank: not known yet (it comes from the game log)" : `Mastery rank ${shown}`}>
-      <GameImg path={mr == null ? ICON.mastery : mrBadge(top)} px={52} cls="badge" /></span>
-    <div>
+    <Ring share={within} px={104} stroke={5} title="{Math.round(within * 100)}% of the way from {rankName(m.rank)} to {rankName(m.rank + 1)}">
+      <GameImg path={mr == null ? ICON.mastery : mrBadge(top)} px={64} cls="badge">
+        {#snippet instead()}<b class="ring-n">{shown}</b>{/snippet}
+      </GameImg>
+    </Ring>
+    <div class="who">
       <h1>{S.account.name || S.account.logName || "Tenno"}</h1>
       <div class="mr">
-        <span><b>{mr == null ? "MR ?" : `MR ${shown}`}</b></span>
-        <span title={breakdown}><b class="num">{fmt(toNext)}</b> mastery XP to {rankName(m.rank + 1)}</span>
-        <span class="bar lotus" title="{Math.round(within * 100)}% of the way from {rankName(m.rank)} to {rankName(m.rank + 1)}"><i style:width="{(within * 100).toFixed(1)}%"></i></span>
+        <span title={mr == null ? "Not known yet (it comes from the game log)" : ""}><b>{mr == null ? "Mastery rank unknown" : `Mastery rank ${shown}`}</b></span>
+        <span title={breakdown}><b class="num">{fmt(toNext)}</b> XP to {rankName(m.rank + 1)}</span>
         <span><b class="num">{fmt(S.mastered)}</b> of {fmt(S.total)} items mastered</span>
       </div>
+      {#if hint}<p class="status-hint">{hint}</p>{/if}
     </div>
     {#if purse.length}
       <div class="purse">
@@ -146,7 +150,6 @@
       </div>
     {/if}
   </header>
-  {#if hint}<p class="overview-foot">{hint}</p>{/if}
 
   <div class="timeline">
     <Card title="Next hours" link="world">

@@ -1,10 +1,11 @@
-<!-- The app: the sidebar, the page shown, the details drawer, the palette, toasts and popups. -->
+<!-- The app: the sidebar, the bar over the page, the page shown, the details drawer, the palette, toasts and popups. -->
 <script lang="ts">
   import { untrack } from "svelte";
   import Palette from "./components/Palette.svelte";
   import Rail from "./components/Rail.svelte";
   import Skeleton from "./components/Skeleton.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import TopBar from "./components/TopBar.svelte";
   import Update from "./components/Update.svelte";
   import Drawer from "./drawer/Drawer.svelte";
   import { app, closeDetails, openDetails, route, ui } from "./lib/app.svelte";
@@ -62,6 +63,7 @@
 <svelte:document onkeydown={keydown} />
 
 <Rail />
+<TopBar />
 <main id="view" tabindex="-1" bind:this={view}>
   {#if !app.state}
     {#if app.connected}<Skeleton title={page.title} />

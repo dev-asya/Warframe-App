@@ -105,7 +105,7 @@
           {#if ready.length || partly.length || full.length || s.universal}
             <div class="hint" style="margin-top:14px;display:block">
               {#if ready.length}<div><b>Rank up ready:</b> {ready.map((r) => r.name).join(", ")}.</div>{/if}
-              {#if partly.length}<div><b>Standing full, but not ready:</b> {partly.map((r) => `${r.name} (${rankStatus(r)?.text.replace("Standing ready, ", "")})`).join(", ")}. Nothing more is earned there until you rank up.</div>{/if}
+              {#if partly.length}<div><b>Standing full, but not ready:</b> {partly.map((r) => `${r.name} (${(rankStatus(r)?.text ?? "cost unknown").replace("Standing ready, ", "")})`).join(", ")}. Nothing more is earned there until you rank up.</div>{/if}
               {#if full.length}<div><b>Full at the top rank:</b> {full.map((r) => r.name).join(", ")}. Spend standing there before earning more.</div>{/if}
               {#if s.universal}<div>You hold <b>{fmt(s.universal)} Universal Medallion{s.universal > 1 ? "s" : ""}</b> (1,000 standing each, for any of several syndicates).</div>{/if}
             </div>

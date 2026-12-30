@@ -10,6 +10,7 @@
   import FarmPlan from "../components/FarmPlan.svelte";
   import MaterialPlan from "../components/MaterialPlan.svelte";
   import Page from "../components/Page.svelte";
+  import Ring from "../components/Ring.svelte";
   import RelicPlan from "../components/RelicPlan.svelte";
   import { act, api, isLoading } from "../lib/api";
   import { app, changed, openDetails } from "../lib/app.svelte";
@@ -113,12 +114,11 @@
         <div class="task-board">
           {#each data.tasks as t (t.uid)}
             <button type="button" class="task-card {t.state}" onclick={() => openDetails("task:" + t.uid)}>
-              <span class="task-pic">{#if t.image}<img alt="" loading="lazy" decoding="async" src={artUrl(t.image, 60)} />{/if}</span>
+              <Ring share={t.need ? t.have / t.need : 0} px={76}><span class="task-pic">{#if t.image}<img alt="" loading="lazy" decoding="async" src={artUrl(t.image, 60)} />{/if}</span></Ring>
               <span class="task-body">
                 <span class="task-top"><span class="task-kind">{t.sub}</span><span class="task-state">{TASK_STATE[t.state] || t.state}</span></span>
                 <span class="task-name">{t.name}</span>
                 <span class="task-note">{t.note}</span>
-                <span class="bar thin"><i style:width="{t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0}%"></i></span>
               </span>
             </button>
           {/each}

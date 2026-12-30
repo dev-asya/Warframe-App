@@ -9,31 +9,34 @@ use crate::rivens::Graded;
 use crate::services::scans::{RewardItem, RewardResult, RivenResult};
 
 const NOTHING_READ: &str = "No reward names recognized.";
-// The window's palette (web/src/app.css): panels like its cards, a neutral charcoal that is softer
-// than black and leaves the colours that mean something their contrast, and the best pick in amber,
-// the one colour that means "this one".
-const PANEL: Colour = Colour(34, 37, 41, 0.96);
-const PANEL_BEST: Colour = Colour(52, 40, 15, 0.97);
-const EDGE: Colour = Colour(163, 170, 178, 0.3);
-const RULE: Colour = Colour(163, 170, 178, 0.18);
-const NOW: Colour = Colour::hex(0xfab340);
-const NAME: Colour = Colour::hex(0xc9ced4);
-const INK: Colour = Colour::hex(0x2e1e0a);
-const PLAT: Colour = Colour::hex(0xebedf0);
-const NONE: Colour = Colour::hex(0x878d95);
-const DUCATS: Colour = Colour::hex(0xc9ced4);
-const MUTED: Colour = Colour::hex(0xa3aab2);
-const NEEDED: Colour = Colour::hex(0x56d7ca);
-const VAULTED: Colour = Colour::hex(0xebedf0);
-const ERROR: Colour = Colour::hex(0xfc917a);
-const RIVEN: Colour = Colour::hex(0xb9a6f3);
-const WEAPON: Colour = Colour::hex(0xebedf0);
-const STAT: Colour = Colour::hex(0xebedf0);
-const DARK: Colour = Colour::hex(0x141619);
+// The window's palette (web/src/app.css): panels like its cards, a dark blue that is softer than
+// black and leaves the colours that mean something their contrast, and the best pick in gold, the
+// one colour that means "this one". Panels have no outline: the best one's gold edge is the only one.
+const PANEL: Colour = Colour(19, 26, 45, 0.95);
+const PANEL_BEST: Colour = Colour(42, 38, 40, 0.97);
+const RULE: Colour = Colour(169, 179, 204, 0.16);
+const CHIP: Colour = Colour::hex(0x303d60);
+const NOW: Colour = Colour::hex(0xf1c365);
+const NAME: Colour = Colour::hex(0xd2d7e4);
+const INK: Colour = Colour::hex(0x2a1d05);
+const PLAT: Colour = Colour::hex(0xf6f2e8);
+const NONE: Colour = Colour::hex(0x97a2bf);
+const DUCATS: Colour = Colour::hex(0xd2d7e4);
+const MUTED: Colour = Colour::hex(0xa9b3cc);
+const NEEDED: Colour = Colour::hex(0x8cc9ff);
+const NEEDED_BG: Colour = Colour(140, 201, 255, 0.18);
+const DONE: Colour = Colour::hex(0x8fddb0);
+const ERROR: Colour = Colour::hex(0xff9d8d);
+const RIVEN: Colour = Colour::hex(0xc5b0ff);
+const WEAPON: Colour = Colour::hex(0xf6f2e8);
+const STAT: Colour = Colour::hex(0xf6f2e8);
+const DARK: Colour = Colour::hex(0x0c1120);
+/// The corner of a panel, and of the tags in it, in units.
+const CORNER: f32 = 10.0;
 
 fn grade_colour(grade: &str) -> Colour {
     match grade.chars().next() {
-        Some('A') => Colour::hex(0xa2d774),
+        Some('A') => DONE,
         Some('B') => NOW,
         _ => ERROR,
     }
@@ -44,12 +47,14 @@ fn baseline(style: Style, top: f32, h: f32) -> f32 {
     top + (h - style.line()) / 2.0 + style.ascent()
 }
 
-/// A panel's box: the background, its outline, and the inside left for content.
-fn frame(c: &mut Canvas, b: [f32; 4], u: f32, fill: Colour, edge: Colour) -> [f32; 4] {
+/// A panel's box: the background, its outline if it has one, and the inside left for content.
+fn frame(c: &mut Canvas, b: [f32; 4], u: f32, fill: Colour, edge: Option<Colour>) -> [f32; 4] {
     let [x, y, w, h] = b;
-    c.fill(x, y, w, h, 5.0 * u, fill);
-    c.outline(x, y, w, h, 5.0 * u, edge);
-    [x + 1.0 + 9.0 * u, y + 1.0 + 5.0 * u, w - 2.0 - 18.0 * u, h - 2.0 - 10.0 * u]
+    c.fill(x, y, w, h, CORNER * u, fill);
+    if let Some(edge) = edge {
+        c.outline(x, y, w, h, CORNER * u, edge);
+    }
+    [x + 1.0 + 10.0 * u, y + 1.0 + 7.0 * u, w - 2.0 - 20.0 * u, h - 2.0 - 14.0 * u]
 }
 
 // ---------------------------------------------------------------- the price panels
@@ -77,13 +82,13 @@ pub fn rewards(r: &RewardResult, size: (u32, u32), boxes: &[[f32; 4]], u: f32) -
 /// fetches, its ducats, and how many are owned, needed and whether it is vaulted.
 /// Where its content ends, so a dry run measures how tall it has to be.
 fn item_panel(c: &mut Canvas, b: [f32; 4], u: f32, it: &RewardItem, best: bool) -> f32 {
-    let (fill, edge) = if best { (PANEL_BEST, NOW) } else { (PANEL, EDGE) };
+    let (fill, edge) = if best { (PANEL_BEST, Some(NOW)) } else { (PANEL, None) };
     let [x, mut y, w, _] = frame(c, b, u, fill, edge);
 
     // The name, and "Best" at the right.
     let name = Style::new(Face::Label, 14.5 * u, NAME);
     let tag = Style::new(Face::Display, 12.0 * u, INK);
-    let tag_w = if best { tag.width("Best") + 8.0 * u } else { 0.0 };
+    let tag_w = if best { tag.width("Best") + 14.0 * u } else { 0.0 };
     let h = if best { name.line().max(tag.line()) } else { name.line() };
     let room = w - if best { tag_w + 6.0 * u } else { 0.0 };
     // The whole name matters (it shows a misread): a second line before an ellipsis.
@@ -101,8 +106,8 @@ fn item_panel(c: &mut Canvas, b: [f32; 4], u: f32, it: &RewardItem, best: bool) 
     if best {
         let tx = x + w - tag_w;
         let ty = y + (h - tag.line()) / 2.0;
-        c.fill(tx, ty, tag_w, tag.line(), 3.0 * u, NOW);
-        c.text(tag, tx + 4.0 * u, ty + tag.ascent(), "Best");
+        c.fill(tx, ty, tag_w, tag.line(), tag.line() / 2.0, NOW);
+        c.text(tag, tx + 7.0 * u, ty + tag.ascent(), "Best");
     }
     y += h;
     if !rest.is_empty() {
@@ -147,35 +152,34 @@ fn item_panel(c: &mut Canvas, b: [f32; 4], u: f32, it: &RewardItem, best: bool) 
     }
     y += h;
 
-    // "owned N, needed, vaulted"; in a narrow panel "N owned, need, vault", still in colour.
+    // "2 owned", then a tag each for "needed" and "vaulted"; in a narrow panel shorter words, and
+    // the count alone if even those do not fit.
     let plain = Style::new(Face::Text, 13.0 * u, MUTED);
-    let status = |short: bool| {
-        let sep = ", ";
-        let mut runs = vec![(plain, if short { format!("{} owned", it.have) } else { format!("owned {}", it.have) })];
+    let owned = format!("{} owned", it.have);
+    let tag = |colour| Style::new(Face::Label, 12.0 * u, colour);
+    let (pad, gap) = (6.0 * u, 4.0 * u);
+    let tags = |short: bool| {
+        let mut out: Vec<(Style, Colour, &str)> = vec![];
         if it.needed > it.have {
-            runs.push((plain, sep.into()));
-            runs.push((Style::new(Face::TextBold, 13.0 * u, NEEDED), if short { "need" } else { "needed" }.into()));
+            out.push((tag(NEEDED), NEEDED_BG, if short { "need" } else { "needed" }));
         }
         if it.vaulted == Some(true) {
-            runs.push((plain, sep.into()));
-            runs.push((Style::new(Face::Text, 13.0 * u, VAULTED), if short { "vault" } else { "vaulted" }.into()));
+            out.push((tag(NAME), CHIP, if short { "vault" } else { "vaulted" }));
         }
-        runs
+        out
     };
-    let width = |runs: &[(Style, String)]| runs.iter().map(|(s, t)| s.width(t)).sum::<f32>();
-    let mut runs = status(false);
-    if width(&runs) > w {
-        runs = status(true);
-    }
-    let line = plain.line();
-    if width(&runs) > w {
-        let all: String = runs.iter().map(|(_, t)| t.as_str()).collect();
-        c.text(plain, x, baseline(plain, y, line), &plain.fit(&all, w));
-    } else {
-        let mut px = x;
-        for (style, text) in &runs {
-            px = c.text(*style, px, baseline(plain, y, line), text);
-        }
+    let width = |tags: &[(Style, Colour, &str)]| tags.iter().map(|(s, _, t)| s.width(t) + 2.0 * pad + gap).sum::<f32>();
+    let line = plain.line() + 2.0 * u;
+    let room = w - plain.width(&owned) - gap;
+    let shown = [tags(false), tags(true)].into_iter().find(|t| width(t) <= room);
+    c.text(plain, x, baseline(plain, y, line), &plain.fit(&owned, w));
+    let mut px = x + w;
+    for (style, fill, text) in shown.unwrap_or_default().iter().rev() {
+        let tag_w = style.width(text) + 2.0 * pad;
+        px -= tag_w;
+        c.fill(px, y, tag_w, line, line / 2.0, *fill);
+        c.text(*style, px + pad, baseline(*style, y, line), text);
+        px -= gap;
     }
     y + line
 }
@@ -187,7 +191,7 @@ pub fn rewards_height(r: &RewardResult, widths: &[f32], u: f32) -> f32 {
         let text = r.error.as_deref().unwrap_or(NOTHING_READ);
         return widths
             .first()
-            .map_or(0.0, |&w| message(&mut Canvas::measure(), [0.0, 0.0, w, 0.0], u, text) + 5.0 * u + 1.0);
+            .map_or(0.0, |&w| message(&mut Canvas::measure(), [0.0, 0.0, w, 0.0], u, text) + 7.0 * u + 1.0);
     }
     let mut tallest: f32 = 0.0;
     for (k, &w) in widths.iter().enumerate() {
@@ -200,7 +204,7 @@ pub fn rewards_height(r: &RewardResult, widths: &[f32], u: f32) -> f32 {
                 it,
                 r.best.as_deref() == Some(it.name.as_str()),
             );
-            tallest = tallest.max(end + 5.0 * u + 1.0);
+            tallest = tallest.max(end + 7.0 * u + 1.0);
         }
     }
     tallest
@@ -209,7 +213,7 @@ pub fn rewards_height(r: &RewardResult, widths: &[f32], u: f32) -> f32 {
 /// A message in place of the panels: why nothing was recognised.
 /// Where its text ends.
 fn message(c: &mut Canvas, b: [f32; 4], u: f32, text: &str) -> f32 {
-    let [x, mut y, w, _] = frame(c, b, u, PANEL, EDGE);
+    let [x, mut y, w, _] = frame(c, b, u, PANEL, None);
     let title = Style::new(Face::Label, 14.5 * u, NAME);
     c.text(title, x, y + title.ascent(), "Reward scan");
     y += title.line() + 2.0;
@@ -238,22 +242,20 @@ pub fn riven(r: &RivenResult, width: u32, max_height: u32, u: f32) -> Pixmap {
 /// Draws the panel `w` wide (the background only when its `height` is known); its height.
 fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, height: Option<f32>, u: f32) -> f32 {
     if let Some(h) = height {
-        c.fill(0.0, 0.0, w, h, 5.0 * u, PANEL);
-        c.outline(0.0, 0.0, w, h, 5.0 * u, EDGE);
-        c.fill_top(0.0, 0.0, w, 3.0 * u, 5.0 * u, RIVEN);
+        c.fill(0.0, 0.0, w, h, CORNER * u, PANEL);
     }
-    let pad = 9.0 * u;
+    let pad = 13.0 * u;
     let x = 1.0 + pad;
     let iw = w - 2.0 - 2.0 * pad;
     let gap = 6.0 * u;
-    let mut y = 3.0 * u + pad;
+    let mut y = 1.0 + pad;
 
     // The weapon's picture and name, what was read, and the overall grade.
     let weapon = Style::new(Face::Display, 21.0 * u, WEAPON);
-    let sub = Style::new(Face::Text, 13.0 * u, MUTED);
+    let sub = Style::new(Face::Text, 13.0 * u, RIVEN);
     let badge = Style::new(Face::Display, 20.0 * u, DARK);
     let pic_w = pic.map_or(0.0, |p| p.width() as f32 + 8.0 * u);
-    let badge_w = r.overall.map_or(0.0, |g| badge.width(g) + 8.0 * u);
+    let badge_w = r.overall.map_or(0.0, |g| badge.width(g) + 14.0 * u);
     let h = (weapon.line() + sub.line()).max(pic.map_or(0.0, |p| p.height() as f32)).max(badge.line());
     if let Some(p) = pic {
         c.picture(p, x, y + (h - p.height() as f32) / 2.0);
@@ -264,8 +266,8 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
     if let Some(grade) = r.overall {
         let bx = x + iw - badge_w;
         let by = y + (h - badge.line()) / 2.0;
-        c.fill(bx, by, badge_w, badge.line(), 3.0 * u, grade_colour(grade));
-        c.text(badge, bx + 4.0 * u, by + badge.ascent(), grade);
+        c.fill(bx, by, badge_w, badge.line(), 7.0 * u, grade_colour(grade));
+        c.text(badge, bx + 7.0 * u, by + badge.ascent(), grade);
     }
     y += h;
 
@@ -347,8 +349,8 @@ fn stat_row(c: &mut Canvas, g: &Graded, x: f32, y: f32, w: f32, u: f32) -> f32 {
     // The roll window as a track; better rolls sit right. deviation runs from -10 to +10.
     let bar = (5.0 * u).max(3.0);
     let at = ((g.deviation + 10.0) / 20.0).clamp(0.0, 1.0) as f32;
-    c.fill(x, y, w, bar, 0.0, Colour(255, 255, 255, 0.08));
-    c.fill(x, y, w * at, bar, 0.0, grade_colour(g.grade));
+    c.fill(x, y, w, bar, bar / 2.0, CHIP);
+    c.fill(x, y, w * at, bar, bar / 2.0, grade_colour(g.grade));
     // The average roll.
     c.fill(x + w / 2.0 - 0.5, y, 1.0, bar, 0.0, Colour(255, 255, 255, 0.35));
     y + bar
@@ -423,10 +425,9 @@ pub fn pinned(l: &PinnedList, width: u32, max_height: u32, u: f32) -> Pixmap {
 /// Draws the board `w` wide (the background only when its `height` is known); its height.
 fn pinned_into(c: &mut Canvas, l: &PinnedList, w: f32, height: Option<f32>, u: f32) -> f32 {
     if let Some(h) = height {
-        c.fill(0.0, 0.0, w, h, 5.0 * u, PANEL);
-        c.outline(0.0, 0.0, w, h, 5.0 * u, EDGE);
+        c.fill(0.0, 0.0, w, h, CORNER * u, PANEL);
     }
-    let pad = 9.0 * u;
+    let pad = 13.0 * u;
     let x = 1.0 + pad;
     let iw = w - 2.0 - 2.0 * pad;
     let gap = 6.0 * u;
@@ -467,7 +468,7 @@ fn pinned_into(c: &mut Canvas, l: &PinnedList, w: f32, height: Option<f32>, u: f
     }
     if !l.ready.is_empty() {
         y = rule(c, x, y + gap, iw, u);
-        line(c, &mut y, Style::new(Face::TextBold, 13.0 * u, NEEDED), &format!("Done: {}", l.ready.join(", ")));
+        line(c, &mut y, Style::new(Face::TextBold, 13.0 * u, DONE), &format!("Done: {}", l.ready.join(", ")));
     }
     if let Some(n) = &l.next {
         y = rule(c, x, y + gap, iw, u);

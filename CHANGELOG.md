@@ -49,6 +49,13 @@
 
 ### Changed
 
+- **A new look for the window and the overlays.** Dark blue instead of grey, ivory for what is
+  chosen and gold for what is worth doing now, in a new typeface, Mona Sans. The search, what the
+  engine is doing and the account moved to a bar at the top; the sidebar groups its pages and
+  shrinks to icons in a narrow window. Items have a larger picture, progress on the Overview and the
+  farming board is a ring, filters stay in view while a list scrolls, and details open in a panel of
+  their own. Over the game, "needed" and "vaulted" are tags.
+
 - **"Rank up ready" means everything is there:** full standing, the items and the credits. With only
   a part of it, a syndicate says which part is ready and what is still short.
 - **Fissures and World load sooner.** The world state is downloaded as the app starts, compressed,
