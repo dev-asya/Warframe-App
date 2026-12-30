@@ -14,7 +14,11 @@ export type SyndicateDetail = { offers: Array<OfferRow>,
 /**
  * Prices still being fetched.
  */
-pricing: number, ranks: Array<RankRow>, pools: Array<Pool>, tag: string, name: string, icon: string | null, colour: string | null, 
+pricing: number, ranks: Array<RankRow>, pools: Array<Pool>, 
+/**
+ * Whether its next rank is on the farming board; null when it cannot go there.
+ */
+onBoard: boolean | null, tag: string, name: string, icon: string | null, colour: string | null, 
 /**
  * "faction", "nightwave" or "other".
  */

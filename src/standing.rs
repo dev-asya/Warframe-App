@@ -322,6 +322,61 @@ pub fn merge(readings: &[(&Standing, f64, &'static str)]) -> Merged {
     out
 }
 
+/// The standing of the account shown, from its profile and its inventory.
+fn merged(view: &View) -> Merged {
+    let mut readings = Vec::new();
+    if let Some(p) = view.profile.as_deref() {
+        if let Some(st) = &p.standing {
+            readings.push((st, p.fetched, "profile"));
+        }
+    }
+    if let Some(inv) = view.inv.as_deref() {
+        if let Some(st) = &inv.standing {
+            readings.push((st, inv.as_of(), "inventory"));
+        }
+    }
+    merge(&readings)
+}
+
+/// What is held of exactly `uid`: a rank-up takes the blueprint or the crafted part it names,
+/// not either. A count set by hand is for both, and equipment is counted apart from stacks.
+pub fn held(view: &View, uid: &str) -> i64 {
+    if view.hand_counted(uid) {
+        return view.count(uid);
+    }
+    if view.cat.items.contains_key(uid) { view.owned(uid).unwrap_or(0) } else { view.held_stack(uid) }
+}
+
+/// A syndicate and where the account shown stands in it.
+pub struct Climb<'a> {
+    pub syndicate: &'a Syndicate,
+    /// The account's standing there has been read; else it is taken to be neutral.
+    pub known: bool,
+    pub title: i64,
+    /// Enough standing for the next rank.
+    pub at_cap: bool,
+    /// The rank to reach next; `None` at the top, and below neutral, where ranks cost nothing.
+    pub next: Option<&'a Rank>,
+}
+
+/// Where the account stands with `tag`; `None` for a syndicate whose ranks take no items or
+/// credits (Nightwave, Kahl's Garrison).
+pub fn climb<'a>(view: &'a View, tag: &str) -> Option<Climb<'a>> {
+    let s = view.cat.syndicates.list.get(tag)?;
+    if s.kind == Kind::Nightwave || !s.ranks.iter().any(|r| r.credits > 0 || !r.items.is_empty()) {
+        return None;
+    }
+    let mine = merged(view).syndicates.get(tag).copied();
+    let a = mine.unwrap_or_default();
+    Some(Climb {
+        syndicate: s,
+        known: mine.is_some(),
+        title: a.title,
+        at_cap: progress(s, a).at_cap,
+        next: s.rank(a.title + 1).filter(|_| a.title >= 0),
+    })
+}
+
 /// What is left of a daily allowance: as read, unless the read is from before the last reset,
 /// when the whole allowance is back.
 fn left_today(read: i64, read_at: f64, cap: Option<i64>) -> (Option<i64>, bool) {
@@ -464,18 +519,8 @@ pub struct Ally {
 /// Nightwave season on the Standing page, the one whose details are asked for in `detail`.
 pub fn summary(view: &View, mastery_rank: Option<i64>, shown: Option<&str>) -> StandingView {
     let cat = &view.cat;
-    let mut readings = Vec::new();
-    if let Some(st) = view.profile.as_ref().and_then(|p| p.standing.as_ref().map(|s| (s, p.fetched))) {
-        readings.push((st.0, st.1, "profile"));
-    }
-    if let Some(inv) = view.inv.as_deref() {
-        if let Some(st) = &inv.standing {
-            readings.push((st, inv.as_of(), "inventory"));
-        }
-    }
-    let merged = merge(&readings);
-    let counts = view.inv.as_ref().map(|i| &i.counts);
-    let held = |uid: &str| counts.and_then(|c| c.get(uid)).copied().unwrap_or(0);
+    let merged = merged(view);
+    let held = |uid: &str| held(view, uid);
     let cap = mastery_rank.map(daily_cap);
 
     let mut rows = Vec::new();
@@ -613,6 +658,9 @@ pub struct SyndicateDetail {
     pub pricing: usize,
     pub ranks: Vec<RankRow>,
     pub pools: Vec<Pool>,
+    /// Whether its next rank is on the farming board; null when it cannot go there.
+    #[serde(rename = "onBoard")]
+    pub on_board: Option<bool>,
 }
 
 #[derive(Serialize, TS)]
@@ -694,6 +742,7 @@ pub fn detail(view: &View, tag: &str, mastery_rank: Option<i64>) -> Option<Syndi
             .map(|r| RankRow { level: r.level, name: r.name.clone(), icon: r.icon.clone(), min: r.min, max: r.max })
             .collect(),
         pools: summary.pools,
+        on_board: climb(view, tag).map(|_| view.manual.has_task(&crate::tasks::syndicate_uid(tag))),
     })
 }
 

@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Materials for everything on the Farming page.** All tasks added up into one list: what each
+  material is needed for, how much of what you hold to keep, how much is spare and how much is
+  still to find. A stack or crafted part that two tasks share is counted once, and equipment that
+  a build consumes (two Bronco Prime for an Akbronco Prime) is included down the chain. A goal set
+  for a resource is on top of what the builds take. Counts can be typed in right there.
+- **Syndicate ranks on the farming board.** Add a syndicate from the search or its details, and
+  the board follows what its next rank costs.
 - **Relics to run, on the Farming page.** The parts the board's equipment still misses (after what
   you hold and what the foundry is crafting), and every relic that drops one: at each refinement
   you hold, or intact for relics to farm, most likely first, vaulted relics you do not hold last.

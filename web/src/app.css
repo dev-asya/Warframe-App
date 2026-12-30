@@ -1394,6 +1394,12 @@ pre.lines:empty { display: none; }
 }
 
 /* ------------------------------------------------------------------ relics to run */
+.material-plan { margin-top: 24px; }
+.material-lead { margin: 0 0 10px; font-size: var(--t-13); }
+.material-status { flex: none; font-size: var(--t-13); text-align: right; }
+.material-held { flex: none; display: grid; grid-template-columns: 84px minmax(56px, auto); align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.material-held input { width: 84px; height: 30px; padding: 0 8px; text-align: right; }
+.material-where { flex: none; min-width: 84px; text-align: center; }
 .relic-plan { margin-top: 24px; }
 .relic-plan .card-head { flex-wrap: wrap; align-items: center; row-gap: 10px; }
 .relic-plan select { max-width: 280px; }

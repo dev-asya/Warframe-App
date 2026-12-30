@@ -9,10 +9,11 @@
   import type { OfferRow } from "../types/OfferRow";
   import type { SyndicateDetail } from "../types/SyndicateDetail";
   import Loading from "./Loading.svelte";
+  import TaskButton from "./TaskButton.svelte";
   import Top from "./Top.svelte";
 
   let { tag }: { tag: string } = $props();
-  const x = loader<SyndicateDetail>((signal) => api("syndicate?tag=" + encodeURIComponent(tag), undefined, signal), ["inventory", "prices"]);
+  const x = loader<SyndicateDetail>((signal) => api("syndicate?tag=" + encodeURIComponent(tag), undefined, signal), ["inventory", "prices", "tasks"]);
   // Prices arrive one by one from the market queue: look again while some are missing, for two
   // minutes at most.
   let tries = 0;
@@ -47,6 +48,15 @@
     <div><span>This rank</span><b>{s.steps ? `${s.progress} / ${s.size}` : s.size ? `${fmt(s.progress)} / ${fmt(s.size)}` : "–"}</b></div>
     <div><span>Best value</span><b>{priced.length ? `${priced[0].perK}p / 1k` : "–"}</b></div>
   </div>
+  {#if s.onBoard != null}
+    <div class="row wrap" style="margin-top:12px"><TaskButton uid={"syndicate:" + s.tag} onBoard={s.onBoard} ondone={() => x.refresh()} /></div>
+  {/if}
+  {#if s.next && !s.steps && (s.next.items.length || s.next.credits)}
+    <div class="dsec"><h2>{s.known ? "For the next rank" : "For the first rank"}, {s.next.name}</h2><div class="list">
+      {#each s.next.items as i}<div class="list-row"><Art src={i.image} cls="sm" /><div class="main"><div class="t">{i.name}</div></div><span class={i.have >= i.count ? "lotus" : "warn-text"}>{fmt(i.have)} / {fmt(i.count)}</span></div>{/each}
+      {#if s.next.credits}<div class="list-row"><img alt="" width="34" height="34" src="icons/credits.png" /><div class="main"><div class="t">Credits</div></div><span>{fmt(s.next.credits)}</span></div>{/if}
+    </div></div>
+  {/if}
   {#if s.allies.length}
     <div class="dsec"><h2>Standing earned here also changes</h2><div class="chips">
       {#each s.allies as a}<span class="chip res" class:owned={a.share > 0}>{a.share > 0 ? "+" : "−"}{Math.abs(Math.round(a.share * 100))}% {a.name}</span>{/each}

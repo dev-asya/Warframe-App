@@ -1237,9 +1237,10 @@ impl AccountService {
     /// Puts a task on the board of the account shown, or takes it off.
     pub fn set_task(&self, uid: &str, on_board: bool) -> Result<()> {
         if on_board && tasks::thing(&self.view(), uid).is_none() {
-            return Err(
-                UserError::new("Only equipment, mods, arcanes and resources can go on the farming board.").into()
-            );
+            return Err(UserError::new(
+                "Only equipment, mods, arcanes, resources and syndicates can go on the farming board.",
+            )
+            .into());
         }
         self.edit_manual(|m| {
             if !on_board {

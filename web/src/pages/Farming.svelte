@@ -1,5 +1,5 @@
-<!-- Farming tasks: a board of what the account shown is after - equipment, mods, arcanes and
-     resources - each card coloured by how far along it is (src/tasks.rs). A task's details open
+<!-- Farming tasks: a board of what the account shown is after - equipment, mods, arcanes,
+     resources and syndicate ranks - each card coloured by how far along it is (src/tasks.rs). A task's details open
      in the drawer. -->
 <script lang="ts" module>
   const st = $state({ query: "" });
@@ -7,6 +7,7 @@
 
 <script lang="ts">
   import Art from "../components/Art.svelte";
+  import MaterialPlan from "../components/MaterialPlan.svelte";
   import Page from "../components/Page.svelte";
   import RelicPlan from "../components/RelicPlan.svelte";
   import { act, api, isLoading } from "../lib/api";
@@ -82,7 +83,7 @@
         <span class="grow"></span>
         {#if data.done}<button title="Take every finished task off the board" onclick={clearDone}>Clear done ({data.done})</button>{/if}
       </div>
-      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" bind:value={st.query} /></div>
+      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane, resource or syndicate" bind:value={st.query} /></div>
       {#if searchError}<div class="callout">{searchError}</div>
       {:else if found}
         {#if found.length}
@@ -97,7 +98,7 @@
         {/if}
       {/if}
       {#if !data.tasks.length}
-        <div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane or a resource, or choose “Add to farming” in any item’s details.</div>
+        <div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane, a resource or a syndicate, or choose “Add to farming” in the details of any item or syndicate.</div>
       {:else}
         <div class="task-legend">
           <span class="missing"><i></i>Missing parts or copies <b>{n("missing")}</b></span>
@@ -120,6 +121,7 @@
             </button>
           {/each}
         </div>
+        <MaterialPlan />
         <RelicPlan />
       {/if}
     </div>
