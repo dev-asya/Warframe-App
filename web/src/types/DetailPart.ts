@@ -6,7 +6,11 @@ import type { RelicRef } from "./RelicRef";
 /**
  * A part on an item's details panel.
  */
-export type DetailPart = { uid: string, name: string, need: number, have: number, slug: string | null, price: number | null, ducats: number | null, vaulted: boolean, image: string | null, relics: Array<RelicRef>, drops: Array<Drop>, recipe: Recipe | null, 
+export type DetailPart = { uid: string, name: string, need: number, have: number, 
+/**
+ * As `PartView::crafted`.
+ */
+crafted: number | null, slug: string | null, price: number | null, ducats: number | null, vaulted: boolean, image: string | null, relics: Array<RelicRef>, drops: Array<Drop>, recipe: Recipe | null, 
 /**
  * On a task's details: blueprints of it crafting in the foundry.
  */

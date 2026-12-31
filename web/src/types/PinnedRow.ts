@@ -11,4 +11,8 @@ kind: string, name: string,
 /**
  * Whether it has a details panel.
  */
-open: boolean, image: string | null, status?: string, have: number, need: number, unit: string, };
+open: boolean, image: string | null, status?: string, have: number, need: number, unit: string, 
+/**
+ * Of equipment: parts held only as blueprints, to craft before it can be built.
+ */
+toCraft: number, };

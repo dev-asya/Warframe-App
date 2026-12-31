@@ -5,4 +5,8 @@ import type { MasteryPart } from "./MasteryPart";
 /**
  * A row of the Mastery page; what is still to build only for what is not mastered.
  */
-export type MasteryRow = { uid: string, name: string, category: string, type: string, isPrime: boolean, vaulted: boolean, maxRank: number, masteryReq: number, image: string | null, points: number, maxPoints: number, parts?: Array<MasteryPart>, buildable?: boolean, requires?: Array<string>, farm?: Array<FarmHint>, xp: number, rank: number, status: string, manual: boolean, owned: number | null, building: boolean, };
+export type MasteryRow = { uid: string, name: string, category: string, type: string, isPrime: boolean, vaulted: boolean, maxRank: number, masteryReq: number, image: string | null, points: number, maxPoints: number, parts?: Array<MasteryPart>, 
+/**
+ * "ready", "short", "craft" or "missing" (`View::readiness`).
+ */
+readiness?: string, requires?: Array<string>, farm?: Array<FarmHint>, xp: number, rank: number, status: string, manual: boolean, owned: number | null, building: boolean, };

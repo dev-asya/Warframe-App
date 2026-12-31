@@ -99,6 +99,11 @@
 
 ### Fixed
 
+- **Equipment no longer reads as craftable when you only have the blueprints of its parts.** The
+  Foundry, Mastery and Overview pages and the item details counted a part's blueprint as the
+  finished part. "Ready to craft" now takes finished parts, the resources, the credits and the
+  equipment the build consumes; parts still to craft are outlined and the item says to craft them
+  first. The Farming page says so too, once nothing is left to farm.
 - **Riven grading of negative damage and companion weapons.** Guns can lose damage; that was
   flagged as a misread sign. Sweeper, Burst Laser, Deconstructor and the Hound melee weapons were
   graded with rifle values. Prime and other variants now find their weapon's riven prices.

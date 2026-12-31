@@ -288,7 +288,7 @@
                 <div class="main"><div class="t">{p.name}</div>
                   {#if p.need > 0 && p.unit !== "held"}<div class="bar thin" style="margin-top:6px"><i style:width="{Math.min(100, (100 * p.have) / p.need).toFixed(0)}%"></i></div>{/if}
                 </div>
-                <span class="num {p.need > 0 && p.have >= p.need ? 'good' : 'muted'}">{p.unit === "held" ? `${fmt(p.have)} held${p.need ? `, need ${p.need}` : ""}` : `${p.have} of ${p.need} ${p.unit}`}</span>
+                <span class="num {p.need > 0 && p.have >= p.need && !p.toCraft ? 'good' : 'muted'}">{p.unit === "held" ? `${fmt(p.have)} held${p.need ? `, need ${p.need}` : ""}` : `${p.have} of ${p.need} ${p.unit}${p.toCraft ? `, ${p.toCraft} to craft` : ""}`}</span>
               {/snippet}
               {#if p.open}<button type="button" class="list-row click" onclick={() => openDetails(p.key)}>{@render pinned()}</button>
               {:else}<div class="list-row">{@render pinned()}</div>{/if}

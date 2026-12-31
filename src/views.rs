@@ -37,7 +37,10 @@ pub struct PartView {
     pub uid: String,
     pub name: String,
     pub need: i64,
+    /// Held in any form: blueprints and crafted copies together.
     pub have: i64,
+    /// Of a part crafted from a blueprint: the finished copies held (`View::crafted`).
+    pub crafted: Option<i64>,
     pub slug: Option<String>,
     pub price: Option<i64>,
     pub ducats: Option<i64>,
@@ -207,9 +210,10 @@ pub struct MasteryRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parts: Option<Vec<MasteryPart>>,
+    /// "ready", "short", "craft" or "missing" (`View::readiness`).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub buildable: Option<bool>,
+    pub readiness: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub requires: Option<Vec<String>>,
@@ -224,6 +228,8 @@ pub struct MasteryPart {
     pub name: String,
     pub need: i64,
     pub have: i64,
+    /// As `PartView::crafted`.
+    pub crafted: Option<i64>,
     pub vaulted: bool,
     pub image: Option<String>,
 }
@@ -275,7 +281,10 @@ pub struct CraftableRow {
     pub have: i64,
     pub need: i64,
     pub complete: bool,
+    /// Everything the build takes is in hand: `readiness` is "ready".
     pub buildable: bool,
+    /// "ready", "short", "craft" or "missing" (`View::readiness`).
+    pub readiness: &'static str,
     /// How much of everything the build takes is held, 0 to 1 (`progress_of`).
     pub progress: f64,
 }
@@ -322,6 +331,7 @@ pub struct FoundryView {
 /// Something pinned to the Overview, with how far along it is.
 #[derive(Serialize, TS)]
 #[ts(export)]
+#[serde(rename_all = "camelCase")]
 pub struct PinnedRow {
     pub key: String,
     /// "item", "part", "relic" or "build".
@@ -336,6 +346,8 @@ pub struct PinnedRow {
     pub have: i64,
     pub need: i64,
     pub unit: &'static str,
+    /// Of equipment: parts held only as blueprints, to craft before it can be built.
+    pub to_craft: i64,
 }
 
 #[derive(Serialize, TS)]
@@ -515,7 +527,8 @@ pub struct ItemDetail {
     pub set_slug: Option<String>,
     pub set_price: Option<i64>,
     pub parts: Vec<DetailPart>,
-    pub buildable: bool,
+    /// "ready", "short", "craft" or "missing" (`View::readiness`).
+    pub readiness: &'static str,
     pub recipes_available: bool,
     pub drops: Vec<Drop>,
     pub drop_coverage: DropCoverage,
@@ -542,6 +555,8 @@ pub struct DetailPart {
     pub name: String,
     pub need: i64,
     pub have: i64,
+    /// As `PartView::crafted`.
+    pub crafted: Option<i64>,
     pub slug: Option<String>,
     pub price: Option<i64>,
     pub ducats: Option<i64>,
@@ -771,6 +786,11 @@ pub(crate) fn match_rank(name: &str, q: &str, tokens: &[&str]) -> Option<u8> {
         return Some(2);
     }
     n.contains(q).then_some(3)
+}
+
+/// The copies of a part held only as blueprints that a build still needs crafted.
+fn to_craft(p: &PartView) -> i64 {
+    p.crafted.map_or(0, |crafted| (p.have.min(p.need) - crafted).max(0))
 }
 
 /// How far along a build is, 0 to 1, from (held, needed) of each blueprint, part, item and
@@ -1050,6 +1070,7 @@ impl View {
     }
 
     pub fn part_views(&self, it: &Item, request_price: bool) -> Vec<PartView> {
+        let main = format!("{} Blueprint", it.name);
         it.components
             .iter()
             .filter(|c| c.kind == ComponentKind::Part)
@@ -1062,6 +1083,7 @@ impl View {
                     name: c.name.clone(),
                     need: c.count,
                     have: self.count(&c.uid),
+                    crafted: self.crafted(&c.uid, c.name.ends_with(&main)),
                     price: slug.as_deref().and_then(|s| self.price(Some(s), request_price)),
                     ducats: self.market.ducats(slug.as_deref()),
                     vaulted: p.is_some_and(|p| p.vaulted),
@@ -1071,6 +1093,42 @@ impl View {
                 }
             })
             .collect()
+    }
+
+    /// The finished copies held of a part that is crafted from a blueprint: what a build takes.
+    /// Not those still in the foundry, which have to be claimed first, and none of a count set
+    /// by hand, which does not tell crafted parts from blueprints. `None` for what is not crafted:
+    /// the equipment's own blueprint (`main`) and the prime weapon parts that drop ready-made.
+    pub fn crafted(&self, uid: &str, main: bool) -> Option<i64> {
+        let state = crate::tasks::part_state(self, uid, main);
+        (state.recipe_unknown || self.recipe_for_part(uid).is_some()).then_some(state.crafted - state.crafting)
+    }
+
+    /// How many of an ingredient a build could take now: of a crafted part, only finished copies.
+    fn ready_count(&self, uid: &str) -> i64 {
+        self.crafted(uid, false).unwrap_or_else(|| self.count(uid))
+    }
+
+    /// How far `it` is from being built now, given its `part_views`:
+    /// - "missing": a part is not held in any form (or its parts are not known);
+    /// - "craft": every part is held, some only as blueprints that have to be crafted first;
+    /// - "short": every part is finished, but equipment, resources or credits are lacking;
+    /// - "ready": the foundry in game would start it.
+    pub fn readiness(&self, it: &Item, parts: &[PartView]) -> &'static str {
+        if parts.is_empty() || parts.iter().any(|p| p.have < p.need) {
+            return "missing";
+        }
+        if parts.iter().any(|p| to_craft(p) > 0) {
+            return "craft";
+        }
+        let lacks = it.components.iter().any(|c| match c.kind {
+            ComponentKind::Part => false,
+            ComponentKind::Item => self.owned(&c.uid).unwrap_or(0) < c.count,
+            ComponentKind::Resource => self.count(&c.uid) < c.count,
+        });
+        let price = crate::tasks::final_recipe(self, it).and_then(|r| r.credits).unwrap_or(0);
+        let credits = self.inv.as_ref().and_then(|i| i.currencies.credits);
+        if lacks || credits.is_some_and(|held| held < price) { "short" } else { "ready" }
     }
 
     pub fn requires(&self, it: &Item) -> Vec<String> {
@@ -1281,13 +1339,13 @@ impl View {
                     max_points: it.max_rank * points_per_rank(it),
                     status: st.clone(),
                     parts: None,
-                    buildable: None,
+                    readiness: None,
                     requires: None,
                     farm: None,
                 };
                 if st.status != "mastered" {
                     let parts: Vec<PartView> = self.part_views(it, false);
-                    row.buildable = Some(!parts.is_empty() && parts.iter().all(|p| p.have >= p.need));
+                    row.readiness = Some(self.readiness(it, &parts));
                     row.requires = Some(self.requires(it));
                     row.farm = Some(farm_hint(&parts));
                     row.parts = Some(
@@ -1297,6 +1355,7 @@ impl View {
                                 name: p.name,
                                 need: p.need,
                                 have: p.have,
+                                crafted: p.crafted,
                                 vaulted: p.vaulted,
                                 image: p.image,
                             })
@@ -1358,7 +1417,15 @@ impl View {
             let st = self.item_status(it);
             let have: i64 = parts.iter().map(|p| p.have.min(p.need)).sum();
             let need: i64 = parts.iter().map(|p| p.need).sum();
-            let buildable = parts.iter().all(|p| p.have >= p.need);
+            let readiness = self.readiness(it, &parts);
+            // A part still to craft is not there yet, whatever blueprints of it are.
+            let built = parts.iter().map(|p| (p.crafted.unwrap_or(p.have), p.need));
+            let others = it.components.iter().filter_map(|c| match c.kind {
+                ComponentKind::Part => None,
+                ComponentKind::Item => Some((self.owned(&c.uid).unwrap_or(0), c.count)),
+                ComponentKind::Resource => Some((self.count(&c.uid), c.count)),
+            });
+            let progress = progress_of(built.chain(others));
             out.push((
                 -(have as f64 / need as f64),
                 it.name.clone(),
@@ -1376,14 +1443,9 @@ impl View {
                     have,
                     need,
                     complete: have >= need,
-                    buildable,
-                    progress: progress_of(it.components.iter().map(|c| {
-                        let held = match c.kind {
-                            ComponentKind::Item => self.owned(&c.uid).unwrap_or(0),
-                            _ => self.count(&c.uid),
-                        };
-                        (held, c.count)
-                    })),
+                    buildable: readiness == "ready",
+                    readiness,
+                    progress,
                 },
             ));
         }
@@ -1412,7 +1474,7 @@ impl View {
                     .map(|n| CraftPart {
                         name: n.name.clone(),
                         need: n.count,
-                        have: self.count(&n.uid),
+                        have: self.ready_count(&n.uid),
                         image: gamedata::image_url(n.image.as_deref()),
                     })
                     .collect();
@@ -1462,6 +1524,7 @@ impl View {
                         have,
                         need,
                         unit: "parts",
+                        to_craft: parts.iter().map(to_craft).sum(),
                     });
                 }
                 if let Some(p) = self.cat.parts.get(key) {
@@ -1475,6 +1538,7 @@ impl View {
                         have: self.count(key),
                         need: needed.get(key).copied().unwrap_or(0),
                         unit: "held",
+                        to_craft: 0,
                     });
                 }
                 if let Some(rel) = self.cat.relics.get(key) {
@@ -1489,10 +1553,11 @@ impl View {
                         have: total,
                         need: 0,
                         unit: "held",
+                        to_craft: 0,
                     });
                 }
                 let c = self.cat.crafts.iter().find(|c| &c.uid == key)?;
-                let met = c.needs.iter().filter(|n| self.count(&n.uid) >= n.count).count();
+                let met = c.needs.iter().filter(|n| self.ready_count(&n.uid) >= n.count).count();
                 Some(PinnedRow {
                     key: key.clone(),
                     kind: "build",
@@ -1503,6 +1568,7 @@ impl View {
                     have: met as i64,
                     need: c.needs.len() as i64,
                     unit: "needs met",
+                    to_craft: 0,
                 })
             })
             .collect()
@@ -1869,8 +1935,9 @@ impl View {
         };
         if let Some(it) = self.cat.items.get(key) {
             let st = self.item_status(it);
-            let parts: Vec<DetailPart> = self
-                .part_views(it, true)
+            let parts = self.part_views(it, true);
+            let readiness = self.readiness(it, &parts);
+            let parts: Vec<DetailPart> = parts
                 .into_iter()
                 .map(|p| DetailPart {
                     relics: self.cat.parts.get(&p.uid).map(|part| relic_refs(&part.relics)).unwrap_or_default(),
@@ -1880,6 +1947,7 @@ impl View {
                     name: p.name,
                     need: p.need,
                     have: p.have,
+                    crafted: p.crafted,
                     slug: p.slug,
                     price: p.price,
                     ducats: p.ducats,
@@ -1890,7 +1958,6 @@ impl View {
                     recipe_unknown: None,
                 })
                 .collect();
-            let buildable = !parts.is_empty() && parts.iter().all(|p| p.have >= p.need);
             let set_slug = it
                 .set_slug
                 .as_ref()
@@ -1926,7 +1993,7 @@ impl View {
                 set_price: self.price(set_slug.as_deref(), true),
                 set_slug,
                 parts,
-                buildable,
+                readiness,
                 recipes_available: self.cat.recipes_available,
                 drops: self.drops_for(&it.name, false),
                 drop_coverage: self.drop_coverage(),
