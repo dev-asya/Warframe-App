@@ -178,7 +178,7 @@ pub fn is_http_url(uri: &str) -> bool {
     !host.is_empty() && !uri.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
-/// Talks to the app's own loopback server from the command line (`warframeproject trigger`,
+/// Talks to the app's own loopback server from the command line (`warframe-farming-tracker trigger`,
 /// `quit`, the single-instance check) without starting an async runtime: plain HTTP/1.1 over a
 /// TCP socket, one request per connection.
 pub mod local {

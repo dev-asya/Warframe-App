@@ -76,7 +76,7 @@ impl Panel {
                 w
             }
         };
-        window.set_title("warframeproject overlay");
+        window.set_title("Warframe Farming Tracker overlay");
         window.set_decorated(false);
         window.set_resizable(false);
         window.set_app_paintable(true);

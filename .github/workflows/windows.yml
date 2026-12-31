@@ -74,8 +74,8 @@ jobs:
         run: |
           cargo build --release --no-default-features --features bundled-tesseract
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item target\release\warframeproject.exe warframeproject-windows-x64.exe
-          $imports = dumpbin /imports warframeproject-windows-x64.exe | Out-String
+          Copy-Item target\release\warframe-farming-tracker.exe warframe-farming-tracker-windows-x64.exe
+          $imports = dumpbin /imports warframe-farming-tracker-windows-x64.exe | Out-String
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($imports -notmatch "kernel32\.dll") { throw "dumpbin output looks empty" }
           $found = @("OpenProcess", "ReadProcessMemory", "VirtualQueryEx", "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW") |
@@ -90,8 +90,8 @@ jobs:
         run: |
           cargo build --release --features bundled-tesseract
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item target\release\warframeproject.exe warframeproject-windows-x64-memscan.exe
-          $imports = dumpbin /imports warframeproject-windows-x64-memscan.exe | Out-String
+          Copy-Item target\release\warframe-farming-tracker.exe warframe-farming-tracker-windows-x64-memscan.exe
+          $imports = dumpbin /imports warframe-farming-tracker-windows-x64-memscan.exe | Out-String
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($imports -notmatch "\bReadProcessMemory\b") {
             throw "the build with the memory scan is missing ReadProcessMemory"
@@ -123,7 +123,7 @@ jobs:
           }
           $bmp.Save("$PWD\frame.png", [System.Drawing.Imaging.ImageFormat]::Png)
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          foreach ($exe in @("warframeproject-windows-x64.exe", "warframeproject-windows-x64-memscan.exe")) {
+          foreach ($exe in @("warframe-farming-tracker-windows-x64.exe", "warframe-farming-tracker-windows-x64-memscan.exe")) {
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\warframeproject\cache\tesseract-*"
             $p = Start-Process -FilePath ".\$exe" -ArgumentList "replay", "frame.png" `
               -NoNewWindow -Wait -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
@@ -135,13 +135,13 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: warframeproject-windows-x64
-          path: warframeproject-windows-x64.exe
+          name: warframe-farming-tracker-windows-x64
+          path: warframe-farming-tracker-windows-x64.exe
 
       - uses: actions/upload-artifact@v4
         with:
-          name: warframeproject-windows-x64-memscan
-          path: warframeproject-windows-x64-memscan.exe
+          name: warframe-farming-tracker-windows-x64-memscan
+          path: warframe-farming-tracker-windows-x64-memscan.exe
 
       - name: Attach to the release
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
@@ -150,6 +150,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "$GITHUB_REF_NAME" \
-            warframeproject-windows-x64.exe \
-            warframeproject-windows-x64-memscan.exe \
+            warframe-farming-tracker-windows-x64.exe \
+            warframe-farming-tracker-windows-x64-memscan.exe \
             --clobber

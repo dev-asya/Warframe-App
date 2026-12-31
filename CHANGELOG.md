@@ -93,6 +93,10 @@
 
 ### Changed
 
+- **The app is now called Warframe Farming Tracker**, and its program `warframe-farming-tracker`
+  (`.exe` on Windows). Its folders keep the old name, `warframeproject`, so settings, accounts, builds
+  and history carry over. The check for a newer version looks at this repository's releases instead
+  of the original Warframe-App's, which do not have this version's features.
 - **Lighter.** The game data takes less memory to load, and on Linux what loading took is handed
   back afterwards. The Inventory, Prime sets, Relics and Market pages show prices that are still
   coming in every three seconds instead of reloading for each one. With the window in the tray or

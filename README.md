@@ -1,116 +1,124 @@
-# Warframe App
+# Warframe Farming Tracker
 
-A Warframe companion app for Linux and Windows. It keeps track of what you still need for mastery
-and prime sets, your syndicate standing and daily limits, values your relics, shows world timers
-and warframe.market prices, and draws overlays over the game: prices on the fissure reward screen
-and grades for riven cards.
+Pick what you want to build in Warframe, and this app tells you what you still need, how much of
+each material to keep, and where to farm the rest. It also draws overlays over the game: prices on
+the relic reward screen, which relic to take, and grades for rivens while you cycle them.
 
-It's a single Rust program with its own window and overlays. No Overwolf, no browser tab. On
-Linux it runs natively next to the game (no Wine needed for the app itself).
+It runs on Windows and Linux as a single program with its own window. No Overwolf, no browser tab.
+
+It is built on [Warframe-App](https://github.com/Diskutabell/Warframe-App) by Diskutabell, who made
+the engine, the overlays and much of the interface; see [Credits](#credits).
 
 > [!CAUTION]
-> ## Disclaimer: use at your own risk
+> **Use at your own risk.** Digital Extremes does not endorse third-party tools. This app reads the
+> game's log file, takes screenshots of the game to read text from, and can read the game's memory
+> if you turn that on. Any of this may be against Warframe's Terms of Service or EULA and could in
+> theory get an account warned, suspended or banned. The [memory scan](#memory-scan) is the riskiest
+> part, and it is off by default.
 >
-> **This code is mostly vibe coded.** Large parts of it were written with AI tools and have only
-> been tested on my own machine. Expect bugs. The Windows version is built and tested
-> automatically, but I don't play on Windows myself, so it has seen even less real use.
->
-> **Using it may be against Warframe's Terms of Service / EULA.** The app reads the game's log
-> file, takes screenshots of the game for OCR and can (if you turn it on) read the game's memory.
-> Digital Extremes' stance on third-party tools is "use at your own risk", and in theory any of
-> this could get your account warned, suspended or banned.
->
-> **I take no liability whatsoever.** The software is provided as is, without warranty of any
-> kind (see [LICENSE](LICENSE)). I am not responsible for banned or suspended accounts, lost
-> data, damage to your system or anything else that happens because you used this. If you are
-> not okay with that, don't use it.
->
-> This is a fan project. It is not affiliated with or endorsed by Digital Extremes.
+> Most of the code was written with AI tools. Expect bugs. It comes without warranty of any kind
+> (see [LICENSE](LICENSE)). This is a fan project, not affiliated with Digital Extremes.
+
+**Contents:** [Features](#features) · [Windows](#windows) · [Linux](#linux) ·
+[Getting started](#getting-started) · [Memory scan](#memory-scan) · [Data sources](#data-sources) ·
+[Files](#files) · [Troubleshooting](#troubleshooting) · [Development](#development) ·
+[Credits](#credits)
 
 ## Features
 
-- **Overview:** mastery rank and mastery XP (same total as the in-game profile), currencies,
-  relics worth cracking right now, world timers, foundry, pinned items, recent reward screens.
-- **Reward screen overlay:** when the relic reward screen opens, a panel under each card (or
-  above it, in Settings) shows its platinum and ducat value, how many you own, whether you still
-  need it, and which pick is worth the most. Clicks go through to the game, and the panels leave
-  with the screen.
-- **Relics to take:** when the game asks for a relic, a panel at the side lists the held ones for
-  the fissure's tier with the platinum and ducats one opening of each gives on average.
-- **Riven grades:** on the riven cycling screen a panel comes up beside the card. It grades every
-  stat, shows where each roll landed and what rivens with the same positives are listed for on
-  warframe.market, and sets each new roll against the one before it. With an inventory it also says
-  what the next cycle costs and how much Kuva you had. For a riven card on another screen, press
-  F10. The last riven read is also on the Rivens page, with the
-  rivens you own (from the inventory), a form to check any other, and what each weapon's sell for.
-- **Builds:** paste a copied Overframe build page, or pick mods and arcanes by name, to see what
-  you still need, where it comes from, and put it on the Farming page.
-  `userscripts/overframe-build-export.user.js`, for Violentmonkey, adds a button to Overframe that
-  copies just the build: mods, arcanes, archon shards and Helminth ability.
-- **History:** platinum, credits, Endo, Ducats, Aya, Vitus Essence and mastery rank over time,
-  recorded each time your inventory is read, with the past and your trades from an AlecaFrame
-  statistics export.
-- **Helminth:** which Warframes you have fed it and the abilities that gave, which are left, and
-  what each takes in parts and secretions. Read from the inventory, or ticked off by hand.
-- **Standing:** rank progress for every syndicate, rank-up costs, what's left of today's daily
-  limits, medallions you hold, and what each syndicate's offerings are worth in platinum.
-- **Mastery, prime sets, relics:** filterable lists with the parts you have and where to farm the
-  rest; relic values and which ones you can crack in open fissures. Item, part and relic details
-  show known mission and enemy drop chances and link to the wiki for other sources. Mastery can be
-  shown as a table or cards and filtered to Prime or non-Prime items.
-- **Fissures and world:** live fissures with the best relic you own for each, cycles, Baro,
-  sortie, archon hunt, bounties, alerts, invasions, Nightwave, Darvo.
-- **Arbitrations:** the one running now and the next 24 hours, each node with its community tier
-  (arbi.guide), and when the next S, A and B tier arbitration comes up.
-- **Duviri and Archimedea:** the Warframes and weapons Duviri offers you right now (read from the
-  game's log, with the ones you don't own marked), the Circuit's rewards this week, and this
-  week's Deep and Temporal Archimedea: missions, deviations, risk variables and personal
-  modifiers. Archimedea loadout picks are drawn per player inside the game and are not shown.
-- **Updates:** a popup at startup when a newer version is out, with its release notes.
-- **Foundry and market:** what's building, what you could build, spare parts in platinum and
-  ducats, price checks.
-- **Search:** Ctrl+K also finds mods, resources, gear and names in loaded drop tables. The mod
-  catalog is optional and needs to be downloaded at least once; missing sources can be checked
-  on the wiki.
-- **Farming board:** equipment, mods, arcanes and resources you are after, one card each, saved
-  per account. A card is red while parts (or copies) are missing, yellow when every part is there
-  but the resources or credits to build it are not, and green when it is done: owned, building or
-  ready to build. The sidebar shows how many are done. Click a card for its parts, where to farm
-  them and what the builds still take; parts already crafted or crafting in the foundry are left
-  out. An arcane counts its copies toward its top rank (21 for most), ranked copies included.
-- **What to farm next:** the places that bring the farming board closest to done, the tasks closest
-  to done, and what no planet has. Planets come from the game's own descriptions, which name no
-  rates: the list says where, not how long.
-- **Inventory:** everything the memory scan (or an imported file) holds - resources, mods,
-  arcanes, relics, parts, fish, decorations, equipment - with the game's own icons, searchable,
-  sorted by name, count or market value.
-- **Several accounts:** every account that logs in on the machine gets its own data, and the
-  window follows the game when you switch.
-- **Search:** Ctrl+K finds any item, part, relic, syndicate or page.
-- **Notifications** (off by default): watched fissures, Baro, finished builds.
+### Plan what to farm
+
+- **Farming board:** add the equipment, mods, arcanes, resources and syndicate ranks you are after.
+  A card is red while parts are missing, yellow when only resources or credits are, and green when
+  it is done or ready to build.
+- **Materials for everything:** all tasks added up into one list, with how much of each material to
+  keep, how much is spare and how much is still to find. Crafted ingredients count too.
+- **What to farm next:** the places that bring the board closest to done, and the tasks closest to
+  done. Planets come from the game's own descriptions, which give no drop rates, so the list says
+  where to go but not how long it takes.
+- **Relics to run:** every relic that drops a part the board misses, most likely first.
+- **Crafting trees:** the whole recipe of equipment whose ingredients are crafted themselves, with
+  what you hold on each line.
+- **Foundry:** what is building, what you could build and what is missing.
+- **Standing:** rank progress, rank-up costs and daily limits for every syndicate, who each one is
+  and how to find it.
+
+### Over the game
+
+- **Relic rewards:** a panel at each card shows its platinum and ducat value, how many you own,
+  whether you still need it, and which pick is worth the most.
+- **Relics to take:** when the game asks for a relic, a panel lists the ones you hold for that tier
+  with the platinum and ducats one opening gives on average.
+- **Riven cycling:** each new roll is graded, compared with the one before it and priced from
+  warframe.market listings with the same positives.
+- **Farming board:** what your closest tasks still miss and where to go next, without leaving the
+  game.
+
+Clicks go through the overlays to the game.
+
+### Your collection
+
+- **Inventory:** everything the memory scan or an imported file holds, sorted by name, count or
+  market value, with a mark on what is safe to sell.
+- **Mastery, prime sets and relics:** what you have, what is left, where it drops, and what your
+  relics are worth.
+- **Builds:** import a mod build from Overframe, or put one together by name, and see which mods,
+  arcanes and archon shards you still need and where they come from.
+- **Rivens:** the rivens you own with every stat graded, a form to check any other, and what each
+  weapon's rivens sell for.
+- **Helminth:** which Warframes you have fed it, which are left, and what each takes.
+- **History:** platinum, credits, Endo, Ducats and more over time, with the past and your trades
+  from an AlecaFrame statistics export.
+- **Several accounts:** each account that logs in on the machine gets its own data.
+
+### The world right now
+
+- **Fissures and world:** live fissures with the best relic you own for each, open-world cycles,
+  Baro Ki'Teer, sortie, archon hunt, bounties, invasions and Nightwave.
+- **Arbitrations, Duviri and Archimedea:** the coming 24 hours of arbitrations with community tiers,
+  what Duviri offers you, and this week's Deep and Temporal Archimedea.
+- **Search and notifications:** Ctrl+K finds any item, relic, mod, resource or page. Notifications
+  for watched fissures, Baro and finished builds are off by default.
+
+### Copying builds from Overframe
+
+The app never contacts Overframe itself. Install
+[`userscripts/overframe-build-export.user.js`](userscripts/overframe-build-export.user.js) in the
+Violentmonkey browser extension: it adds an **Export build** button to Overframe's build pages. Press
+it, then paste on the Builds page. Copying the whole page by hand works too.
 
 ## Windows
 
-1. Download one of the two files from the
-   [latest release](https://github.com/Diskutabell/Warframe-App/releases/latest) — each is a single
-   exe with no installer and nothing else to install:
-   - **`warframeproject-windows-x64.exe`** — built without the memory scan (no code that opens or
-     reads another process).
-   - **`warframeproject-windows-x64-memscan.exe`** — the same app with the optional memory scan
-     included (off by default).
+There is no release to download from this repository yet, so you build the app yourself:
 
-   Windows SmartScreen will warn you because the exe isn't signed ("More info" → "Run anyway").
-2. Run it, then Warframe. Set the game to **borderless fullscreen** (or windowed): overlays can't
-   draw over exclusive fullscreen, and screenshots of it come out black.
+1. Install [Rust](https://rustup.rs) (with the Visual Studio C++ build tools it asks for),
+   [Node.js 22](https://nodejs.org) and Git.
+2. Install the program that reads text from screenshots:
+   `winget install UB-Mannheim.TesseractOCR`
+3. In PowerShell:
 
-The exe carries everything it needs, including the OCR program
-([Tesseract](https://github.com/tesseract-ocr/tesseract), Apache 2.0) that reads the reward
-screen; the first start unpacks it, which takes a few seconds. The window uses the Microsoft Edge
-WebView2 Runtime that comes with Windows 10 and 11. F9 and F10 work as soon as the app runs;
-change them under Settings → Hotkeys. Settings live in `%APPDATA%\warframeproject`, everything
-else in `%LOCALAPPDATA%\warframeproject`.
+   ```powershell
+   git clone https://github.com/dev-asya/Warframe-Farming-Tracker.git
+   cd Warframe-Farming-Tracker\web
+   npm ci
+   npm run build
+   cd ..
+   cargo build --release
+   ```
 
-## Linux requirements
+4. Run `target\release\warframe-farming-tracker.exe`, then Warframe. Set the game to **borderless
+   fullscreen** or windowed: overlays can't draw over exclusive fullscreen, and screenshots of it
+   come out black.
+
+To leave the [memory scan](#memory-scan) out entirely, build with
+`cargo build --release --no-default-features`.
+
+The window uses the Microsoft Edge WebView2 Runtime that comes with Windows 10 and 11. Windows may
+warn that the exe isn't signed ("More info", then "Run anyway").
+
+## Linux
+
+### Requirements
 
 - Linux on Wayland (Hyprland, Sway, KDE, GNOME) or X11
 - Warframe through Steam/Proton, Lutris, Heroic, umu or a plain Wine prefix
@@ -126,30 +134,27 @@ else in `%LOCALAPPDATA%\warframeproject`.
 
 - Optional: `notify-send` for notifications
 
-## Linux installation
-
 ### NixOS / Nix
 
 ```sh
-git clone https://github.com/Diskutabell/Warframe-App.git
-cd Warframe-App
+git clone https://github.com/dev-asya/Warframe-Farming-Tracker.git
+cd Warframe-Farming-Tracker
 nix-env -f . -i
 ```
 
-Or try it without installing: `nix-build && ./result/bin/warframeproject`. On NixOS you can also
-add `(pkgs.callPackage /path/to/Warframe-App { })` to `environment.systemPackages`.
-
-To leave the [memory scan](#memory-scan) out of the build, add `--arg memscan false`
-(`nix-env -f . -i --arg memscan false`), or pass `{ memscan = false; }` to `callPackage`.
+Or try it without installing: `nix-build && ./result/bin/warframe-farming-tracker`. On NixOS you can
+also add `(pkgs.callPackage /path/to/Warframe-Farming-Tracker { })` to `environment.systemPackages`.
+To leave out the memory scan, add `--arg memscan false`, or pass `{ memscan = false; }` to
+`callPackage`.
 
 ### Other distributions
 
-Install Rust, the development packages for GTK 3, WebKitGTK 4.1 and gtk-layer-shell, tesseract
-and a screenshot tool, then:
+Install Rust, Node.js 22, the development packages for GTK 3, WebKitGTK 4.1 and gtk-layer-shell,
+tesseract and a screenshot tool, then:
 
 ```sh
-git clone https://github.com/Diskutabell/Warframe-App.git
-cd Warframe-App
+git clone https://github.com/dev-asya/Warframe-Farming-Tracker.git
+cd Warframe-Farming-Tracker
 ./run.sh
 ```
 
@@ -166,8 +171,9 @@ sed "s|/path/to/warframeproject|$PWD|" warframeproject.desktop > ~/.local/share/
 2. Link your account for mastery data (see below).
 3. Install the hotkeys under Settings → Hotkeys (Hyprland, Sway and KDE Plasma; on other desktops
    bind the commands below yourself; on Windows they are already active).
-4. Optional: import an `inventory.json` or turn on the memory scan to get part, relic and
-   currency counts.
+4. Optional: turn on the memory scan or import an `inventory.json` to fill in what you own. Without
+   either, type the counts in yourself.
+5. Add what you want to build to the Farming page.
 
 Keys: **Ctrl+K** or **/** to search, **1-9** and **0** to switch pages, **Esc** to close.
 
@@ -187,7 +193,7 @@ press it.
 
 The riven cycling screen works the same way: the log says it opened, and the card is read until it
 is gone. If the panel is slow to come up, F10 starts it at once.
-`warframeproject trigger` and `warframeproject riven` do the same from a terminal.
+`warframe-farming-tracker trigger` and `warframe-farming-tracker riven` do the same from a terminal.
 
 On KDE Plasma the keys become global shortcuts of the app: they are listed under System Settings →
 Keyboard → Shortcuts and work while the app runs. Change them in the app's Settings and press
@@ -215,9 +221,9 @@ while.
 ## Memory scan
 
 There's no public API for your inventory, so tools that keep it up to date automatically read
-it from the game's memory. Here that is optional and **off by default** (and omitted altogether
-from `warframeproject-windows-x64.exe`, the Nix package built with `--arg memscan false`, or any
-build made with `--no-default-features`):
+it from the game's memory. Here that is optional and **off by default** (and left out altogether
+of the Nix package built with `--arg memscan false` and any build made with
+`--no-default-features`):
 
 - Read-only, through `/proc/<pid>/mem` on Linux and `ReadProcessMemory` on Windows. Nothing is
   written to or injected into the game.
@@ -228,15 +234,14 @@ build made with `--no-default-features`):
   away without being read.
 - If the system doesn't allow the read, Settings tells you. The app never changes system settings.
 
-This is the part most likely to be against the ToS. See the disclaimer above.
+This is the part most likely to be against the ToS. See the warning at the top.
 
 ## Data sources
 
-The game data below is prepared once a day by this repository's CI and published on its
-[`catalog` release](https://github.com/Diskutabell/Warframe-App/releases/tag/catalog): the app
-downloads that one file (about 2 MB, checked against its SHA-256) when it changes, and only
-asks the sources themselves when it cannot be had. `warframeproject build-catalog` makes the
-same file locally.
+The prepared game data comes from the
+[`catalog` release](https://github.com/Diskutabell/Warframe-App/releases/tag/catalog) of the original
+Warframe-App, which rebuilds it once a day. The app downloads that one file (about 2 MB, checked
+against its SHA-256) when it changes, and asks the sources themselves only when it can't be had.
 
 - [WFCD warframe-items](https://github.com/WFCD/warframe-items) and its
   [drop data](https://drops.warframestat.us): items, parts, relics, drop tables
@@ -247,34 +252,37 @@ same file locally.
 - [warframe.market](https://warframe.market): prices and item art (at most 3 requests a second)
 - [browse.wf](https://browse.wf): the game's own interface art, the arbitration schedule and the
   [arbi.guide](https://arbi.guide) tiers
-- GitHub: the latest release of this app, once at startup, and the prepared game data
+- GitHub: the prepared game data, and once at startup whether this repository has a newer release
 - DE's public profile: mastery XP, star chart, intrinsics, standing
 - `EE.log`, reward screen OCR, your own counts, an imported inventory, or the memory scan
 
 Nothing else is sent anywhere.
 
-## Files (Linux)
+## Files
 
-| What | Where |
-|---|---|
-| Settings | `~/.config/warframeproject/settings.json` |
-| Accounts, profiles, inventories, reward history | `~/.local/share/warframeproject/` |
-| Game data, prices, art | `~/.cache/warframeproject/` |
-| The last 12 scans (screenshot, OCR text, result) | `~/.cache/warframeproject/frames/` |
+The app used to be called `warframeproject`, and its folders keep that name so that existing
+settings and data carry over.
+
+| What | Windows | Linux |
+|---|---|---|
+| Settings | `%APPDATA%\warframeproject` | `~/.config/warframeproject/` |
+| Accounts, inventories, farming board, builds, history | `%LOCALAPPDATA%\warframeproject` | `~/.local/share/warframeproject/` |
+| Game data, prices, art | `%LOCALAPPDATA%\warframeproject\cache` | `~/.cache/warframeproject/` |
+| The last 12 scans (screenshot, text read, result) | `frames` in the cache folder | `frames` in the cache folder |
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| A scan read the wrong items | Replay the frame: `warframeproject replay ~/.cache/warframeproject/frames/reward-....png` (`--riven` for rivens) and attach that PNG to the bug report. |
+| A scan read the wrong items | Replay the frame: `warframe-farming-tracker replay ~/.cache/warframeproject/frames/reward-....png` (`--riven` for rivens) and attach that PNG to the bug report. |
 | The reward screen is not read at all | The cards are found by the bar under each of them, at the interface scale the game saved in `EE.cfg` (other scales are tried too). Press F9 with the cards on screen and replay the saved frame as above. |
-| A dock starts an old version after updating | It saved the full `/nix/store/...` path. Point it at `warframeproject` or pin the app again. |
+| A dock starts an old version after updating | It saved the full `/nix/store/...` path. Point it at `warframe-farming-tracker` or pin the app again. |
 | The window stays empty | Start it from a terminal and read the output. `WARFRAMEPROJECT_DEBUG=1` turns on the web inspector. |
 | The overlay is behind the game | Settings → *Keep overlays above the game with*: try the other option, then restart. Run the game fullscreen or borderless through the compositor. |
 | "Port 8642 is in use" | Change `"port"` in settings.json or pass `--port`, then install the hotkeys again. |
 | No account detected | Play a relic mission in a squad (not as host), or paste your id in Settings. |
 | Windows: no overlay, or the scan reads nothing | Switch the game to borderless fullscreen. Exclusive fullscreen hides everything else and screenshots of it are black. |
-| Windows: "tesseract missing" | The built-in copy could not be unpacked (the Overview's activity list says why). Restart the app, or install tesseract with `winget install UB-Mannheim.TesseractOCR`. |
+| Windows: "tesseract missing" | Install it with `winget install UB-Mannheim.TesseractOCR`. |
 
 ## Development
 
@@ -286,28 +294,37 @@ cargo run -- --headless --offline --port 8650    # engine only, no network
 (cd web && WFP_PORT=8650 npm run dev)            # the interface with live reload, against that engine
 ```
 
-On Windows, `cargo build --release` with the MSVC toolchain builds the app; it then uses an
-installed tesseract. The release exes also carry one (`--features bundled-tesseract`, and
-`--no-default-features --features bundled-tesseract` for the build without the memory scan; see
-`.github/workflows/windows.yml`). The code that talks to the desktop is split per system:
-`src/compositor.rs` and `src/desktop/` on Linux, `src/windows/` on Windows (same module names,
-picked in `main.rs`). GitHub Actions builds both Windows exes on every push, checks that the plain
-exe imports no process-reading calls, has both read a reward screen, and attaches them to each
-release.
+The engine is Rust (`src/`), the interface Svelte 5 and TypeScript (`web/`). Debug builds read
+`web/dist` from disk, release builds embed it. Every answer of the engine's API is a Rust type whose
+TypeScript twin `cargo test` writes to `web/src/types`, and `npm run check` checks the interface
+against them. The code that talks to the desktop is split per system: `src/compositor.rs` and
+`src/desktop/` on Linux, `src/windows/` on Windows. `--browser` opens the interface in your web
+browser instead of a window.
 
-`--browser` opens the interface in your web browser instead of a window. The interface in `web/`
-is Svelte 5 and TypeScript, built by Vite into `web/dist`; debug builds read that folder from disk,
-release builds embed it. Every answer of the engine's API is a Rust type whose TypeScript twin
-`cargo test` writes to `web/src/types`, and `npm run check` type-checks the interface against them.
+`.github/workflows/windows.yml` builds two Windows exes, with and without the memory scan, each
+carrying its own copy of Tesseract (`--features bundled-tesseract`). It checks that the one without
+the scan can't read other processes, has both read a reward screen, and attaches them to a release
+when one is published.
 
-Known limitations: part and relic counts need manual tracking, an import or the memory scan; the
-reward reader has been checked on the Fortuna and Stalker interface themes (1080p to 4K, 70-100%
-interface scale), others may read less well; the X11 overlay path hasn't been tested on a real
-X11 session; the Windows version has passed its tests but hasn't been used with the real game
-yet.
+Known limitations:
+
+- What you own has to be typed in, imported or read by the memory scan; there is no public API for it.
+- The reward reader has been checked on the Fortuna and Stalker interface themes, 1080p to 4K at
+  70-100% interface scale. Others may read less well.
+- The relic and riven panels open on lines in the game's log that have not been confirmed in the
+  current game. If one doesn't come up, press Ctrl+F9 or F10.
+- The X11 overlays haven't been tested on a real X11 session.
+
+## Credits
+
+- [Warframe-App](https://github.com/Diskutabell/Warframe-App) by Diskutabell, which this is a fork
+  of. It also publishes the game data this app downloads.
+- [AlecaFrame](https://alecaframe.com) and [WFInfo](https://wfinfo.warframestat.us) for the ideas.
+- [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apache 2.0) reads the text on screen. The
+  exes that carry it also unpack the license texts of everything included, into `licenses/` in its
+  folder under `%LOCALAPPDATA%\warframeproject\cache`.
 
 ## License
 
-[MIT](LICENSE). Warframe and its art belong to Digital Extremes. The Windows exe includes
-Tesseract OCR and the libraries it needs, each under its own license; their license texts are
-unpacked with it (`licenses/` in its folder under `%LOCALAPPDATA%\warframeproject\cache`).
+[MIT](LICENSE), copyright Diskutabell for the original work. Warframe and its art belong to Digital
+Extremes.

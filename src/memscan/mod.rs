@@ -103,7 +103,7 @@ pub struct ScanInfo {
 
 /// Built without the memory scan: nothing here reads another process.
 #[cfg(not(feature = "memscan"))]
-const LEFT_OUT: &str = "This build of warframeproject was made without the memory scan.";
+const LEFT_OUT: &str = "This build of Warframe Farming Tracker was made without the memory scan.";
 
 #[cfg(not(feature = "memscan"))]
 pub fn availability() -> Result<(), String> {

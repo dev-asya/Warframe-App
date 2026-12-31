@@ -45,7 +45,7 @@ pub fn process_setup() {
     // SAFETY: these only change settings of this process, before any window exists.
     unsafe {
         // The exe is a GUI program (no console window when started from the desktop), so
-        // `warframeproject trigger` in a terminal would print nothing without this. Output
+        // `warframe-farming-tracker trigger` in a terminal would print nothing without this. Output
         // that is already redirected (to a file or pipe) is left where it goes.
         let out = GetStdHandle(STD_OUTPUT_HANDLE);
         if out.is_null() || out == INVALID_HANDLE_VALUE {
@@ -63,7 +63,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 /// An error shown in a message box: started from the desktop, there is no terminal to read.
 pub fn error_box(text: &str) {
-    let (text, title) = (wide(text), wide("warframeproject"));
+    let (text, title) = (wide(text), wide("Warframe Farming Tracker"));
     // SAFETY: both strings are NUL-terminated and outlive the call.
     unsafe {
         MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
@@ -188,7 +188,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
     })?;
 
     let window = WindowBuilder::new()
-        .with_title("warframeproject")
+        .with_title("Warframe Farming Tracker")
         .with_inner_size(LogicalSize::new(1320.0, 860.0))
         .with_min_inner_size(LogicalSize::new(900.0, 600.0))
         .build(&event_loop)?;

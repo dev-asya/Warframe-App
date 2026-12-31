@@ -9,8 +9,8 @@ use serde_json::Value;
 use crate::net;
 
 /// The newest published release. GitHub never counts drafts or pre-releases as "latest".
-const LATEST: &str = "https://api.github.com/repos/Diskutabell/Warframe-App/releases/latest";
-const REPO_URL: &str = "https://github.com/Diskutabell/Warframe-App/";
+const LATEST: &str = "https://api.github.com/repos/dev-asya/Warframe-Farming-Tracker/releases/latest";
+const REPO_URL: &str = "https://github.com/dev-asya/Warframe-Farming-Tracker/";
 
 /// "v0.10.2-rc1" -> ([0, 10, 2], Some("rc1")). Build metadata after '+' is ignored.
 fn parse_version(version: &str) -> Option<(Vec<u64>, Option<&str>)> {
@@ -57,8 +57,12 @@ pub struct Release {
 
 /// The latest release, when it is newer than this build. `Ok(None)` when this build is up to date.
 pub async fn check() -> Result<Option<Release>> {
-    let release = net::get_json(LATEST, &[], Duration::from_secs(20)).await?;
-    Ok(newer_release(&release, env!("CARGO_PKG_VERSION")))
+    match net::get_json(LATEST, &[], Duration::from_secs(20)).await {
+        Ok(release) => Ok(newer_release(&release, env!("CARGO_PKG_VERSION"))),
+        // GitHub's answer while the repository has no release yet.
+        Err(e) if matches!(e.downcast_ref::<net::HttpStatus>(), Some(net::HttpStatus(404))) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// What the popup needs from GitHub's answer, if its release is newer than `running`.
@@ -113,8 +117,8 @@ mod tests {
     #[test]
     fn a_newer_release_brings_its_page_and_notes() {
         // The fields GitHub's /releases/latest answers with, shortened.
-        let release = json!({"tag_name": "v0.9.0", "name": "warframeproject 0.9.0",
-            "html_url": "https://github.com/Diskutabell/Warframe-App/releases/tag/v0.9.0",
+        let release = json!({"tag_name": "v0.9.0", "name": "Warframe Farming Tracker 0.9.0",
+            "html_url": "https://github.com/dev-asya/Warframe-Farming-Tracker/releases/tag/v0.9.0",
             "body": "### Added\n\n- **Arbitrations**", "published_at": "2026-11-10T12:00:00Z", "assets": []});
         let found = newer_release(&release, "0.8.0").unwrap();
         assert_eq!((found["version"].as_str(), found["current"].as_str()), (Some("0.9.0"), Some("0.8.0")));

@@ -1,5 +1,5 @@
 //! The prepared game data as one file: CI downloads every source once a day, prepares and
-//! checks it (`warframeproject build-catalog`), and publishes it on the repository's `catalog`
+//! checks it (`warframe-farming-tracker build-catalog`), and publishes it on the repository's `catalog`
 //! release as `catalog-<hash>.json.zst` with a small `manifest.json` naming it. A client then
 //! asks one small file a day (revalidated with its ETag) and downloads the data only when CI
 //! published new data, instead of asking some forty files from five hosts and repairing them

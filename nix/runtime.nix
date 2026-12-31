@@ -1,4 +1,4 @@
-# What warframeproject needs at build and run time, shared by shell.nix and default.nix.
+# What Warframe Farming Tracker needs at build and run time, shared by shell.nix and default.nix.
 { pkgs }:
 rec {
   # Linked libraries.

@@ -1,6 +1,6 @@
-# warframeproject as a Nix package.
+# Warframe Farming Tracker as a Nix package.
 #
-#   nix-build                             # then ./result/bin/warframeproject
+#   nix-build                             # then ./result/bin/warframe-farming-tracker
 #   nix-env -f . -i                       # install into your profile (menu entry included)
 #   nix-env -f . -i --arg memscan false   # the same, built without the memory scan
 #
@@ -35,7 +35,7 @@ let
       };
   # The UI (web/, Svelte), built once and embedded by the engine (src/api/mod.rs).
   ui = pkgs.buildNpmPackage {
-    pname = "warframeproject-ui";
+    pname = "warframe-farming-tracker-ui";
     inherit (cargo.package) version;
     src = clean ./web;
     # After changing web/package-lock.json: nix-shell -p prefetch-npm-deps --run 'prefetch-npm-deps web/package-lock.json'
@@ -48,7 +48,7 @@ let
   };
 in
 pkgs.rustPlatform.buildRustPackage {
-  pname = "warframeproject";
+  pname = "warframe-farming-tracker";
   inherit (cargo.package) version;
 
   # Only what the build reads: not build output or local results.
@@ -78,12 +78,12 @@ pkgs.rustPlatform.buildRustPackage {
   postInstall = ''
     install -Dm644 warframeproject.desktop $out/share/applications/warframeproject.desktop
     substituteInPlace $out/share/applications/warframeproject.desktop \
-      --replace-fail "Exec=/path/to/warframeproject/run.sh" "Exec=warframeproject"
+      --replace-fail "Exec=/path/to/warframeproject/run.sh" "Exec=warframe-farming-tracker"
   '';
 
   meta = {
     description = cargo.package.description;
-    mainProgram = "warframeproject";
+    mainProgram = "warframe-farming-tracker";
     license = pkgs.lib.licenses.mit;
     platforms = pkgs.lib.platforms.linux;
   };

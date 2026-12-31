@@ -57,7 +57,7 @@ pub struct LayeredWindow {
 impl LayeredWindow {
     pub fn new() -> Result<LayeredWindow> {
         let class = wide("warframeproject_overlay");
-        let title = wide("warframeproject overlay");
+        let title = wide("Warframe Farming Tracker overlay");
         // SAFETY: the class and title strings outlive the calls; registering the class twice
         // fails harmlessly (the first registration stays).
         let hwnd = unsafe {

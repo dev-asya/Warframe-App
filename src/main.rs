@@ -1,4 +1,4 @@
-//! warframeproject: a Warframe companion for Linux and Windows.
+//! Warframe Farming Tracker: a Warframe companion for Linux and Windows.
 //!
 //! The engine (data sources, OCR, prices) serves a loopback-only HTTP API; the desktop shell shows
 //! the web UI in a native window and draws the in-game overlays.
@@ -98,7 +98,7 @@ impl std::error::Error for UserError {}
 pub use clock::now;
 
 #[derive(Parser)]
-#[command(name = "warframeproject", version, about = "Warframe companion for Linux and Windows")]
+#[command(name = "warframe-farming-tracker", version, about = "Warframe companion for Linux and Windows")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -166,10 +166,10 @@ fn main() -> ExitCode {
         Command::Riven => riven(settings.port),
         Command::Toggle => local(settings.port, "window/toggle", true, Duration::from_secs(5))
             .map(|_| ())
-            .with_context(|| format!("warframeproject is not running (port {})", settings.port)),
+            .with_context(|| format!("Warframe Farming Tracker is not running (port {})", settings.port)),
         Command::Quit => local(settings.port, "quit", true, Duration::from_secs(5))
-            .map(|_| println!("warframeproject is closing."))
-            .with_context(|| format!("warframeproject is not running (port {})", settings.port)),
+            .map(|_| println!("Warframe Farming Tracker is closing."))
+            .with_context(|| format!("Warframe Farming Tracker is not running (port {})", settings.port)),
         Command::Replay { frames, riven, scale } => {
             net::set_offline(cli.offline);
             replay(&frames, riven, scale)
@@ -219,7 +219,7 @@ fn run(settings: config::Settings, browser: bool, headless: bool, offline: bool)
     if running(port) {
         // One instance: bring the existing window forward instead.
         let _ = local(port, "window/show", true, Duration::from_secs(5));
-        println!("warframeproject is already running.");
+        println!("Warframe Farming Tracker is already running.");
         return Ok(());
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -267,7 +267,7 @@ fn run(settings: config::Settings, browser: bool, headless: bool, offline: bool)
         });
     }
     let url = format!("http://127.0.0.1:{port}/");
-    println!("warframeproject {} engine on {url}", env!("CARGO_PKG_VERSION"));
+    println!("Warframe Farming Tracker {} engine on {url}", env!("CARGO_PKG_VERSION"));
 
     let result = match backend {
         Some(backend) => desktop::run(Arc::clone(&state), &url, backend),
@@ -325,7 +325,7 @@ async fn quit_on_signal(state: Arc<app::App>) {
 
 fn trigger(port: u16) -> Result<()> {
     let res = local(port, "rewards/scan", true, Duration::from_secs(60))
-        .with_context(|| format!("warframeproject is not running (port {port})"))?;
+        .with_context(|| format!("Warframe Farming Tracker is not running (port {port})"))?;
     for it in res["items"].as_array().into_iter().flatten() {
         let price = it["price"].as_i64().map_or("?".into(), |p| p.to_string());
         let ducats = it["ducats"].as_i64().map_or("?".into(), |d| d.to_string());
@@ -339,7 +339,7 @@ fn trigger(port: u16) -> Result<()> {
 
 fn riven(port: u16) -> Result<()> {
     let res = local(port, "riven/scan", true, Duration::from_secs(60))
-        .with_context(|| format!("warframeproject is not running (port {port})"))?;
+        .with_context(|| format!("Warframe Farming Tracker is not running (port {port})"))?;
     if let Some(e) = res["error"].as_str() {
         println!("{e}");
         return Ok(());
