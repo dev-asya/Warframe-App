@@ -5,8 +5,9 @@
 //! comes back. A second dialog says whether it went through. Only then is it a trade.
 //!
 //! The wording is the English game's; in another language no trade is found.
-//! Unconfirmed against a real log (2026-12-31): the wording follows what other trade trackers look
-//! for, so the text is read as a whole and does not count on where its lines break.
+//! Seen in a real log on 2026-12-31 for a sale of an arcane, a mod and veiled rivens. Relics,
+//! purchases and swaps follow what other trade trackers look for, so the text is read as a whole
+//! and does not count on where its lines break.
 
 use std::sync::LazyLock;
 
@@ -103,7 +104,7 @@ fn read_dialog(text: &str) -> Option<Trade> {
 fn side(text: &str) -> (Vec<Traded>, i64) {
     let mut items: Vec<Traded> = Vec::new();
     let mut platinum = 0;
-    // The colon of "the following:", should the game write one after "You are offering" as well.
+    // "You are offering:" and "the following:" both leave their colon.
     for line in text.trim_start_matches(':').lines() {
         // An arcane's rank is drawn with glyphs, which say nothing here.
         let line = strip_glyphs(line);
@@ -150,18 +151,19 @@ pub(crate) mod tests {
     use super::*;
     use crate::clock;
 
-    /// Made up, in the wording other trade trackers look for.
+    /// Made up, laid out as in a real log: every item's line begins with a carriage return.
     pub(crate) const LOG: &str = "\
 0.010 Sys [Diag]: Current time: Tue Nov 10 01:00:00 2026 [UTC: Tue Nov 10 00:00:00 2026]
 5.000 Sys [Info]: Logged in Tenno
-100.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering
-Example Prime Blade
-Example Prime Blade
-Example Mod (RANK 3)
-
-and will receive from Buyer\u{e000} the following:
-Platinum x 45, leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)
-101.500 Script [Info]: Dialog.lua: Dialog::CreateOk(description=The trade was successful!, leftItem=/Menu/Confirm_Item_Ok)
+100.000 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering:\r
+\rExample Prime Blade\r
+\rExample Prime Blade\r
+\rExample Mod (RARE RANK 3)\r\r
+\r\r
+and will receive from Buyer\u{e000} the following:\r
+\rPlatinum x 45, title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)\r
+100.900 Script [Info]: Dialog.lua: Dialog::SendResult(4)\r
+101.500 Script [Info]: Dialog.lua: Dialog::CreateOk(description=The trade was successful!, title= leftItem=/Menu/Confirm_Item_Ok)\r
 ";
 
     fn trades(log: &str) -> Vec<Trade> {

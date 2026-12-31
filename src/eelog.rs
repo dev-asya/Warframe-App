@@ -1107,7 +1107,7 @@ mod tests {
         let whole = traded(scan_log(&path, log.len() as u64).0);
         assert_eq!(whole.len(), 1);
         // The app starts while the trade is being confirmed.
-        let half = log.find("Example Mod").unwrap();
+        let half = log.find("\rExample Mod").unwrap();
         let (before, pending, mut trades) = scan_log(&path, half as u64);
         fs::remove_file(&path).unwrap();
         assert!(pending.is_empty() && traded(before).is_empty());
