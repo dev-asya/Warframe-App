@@ -30,7 +30,7 @@ use crate::market::Market;
 use crate::memscan;
 use crate::notifier;
 use crate::sources::{self, Delta, Inventory, Profile};
-use crate::timeline::{self, Export, ExportPreview, ImportedView, Snapshot, TimelineView};
+use crate::timeline::{self, Export, ExportPreview, ImportedView, Snapshot, TimelineView, Trade};
 use crate::views::View;
 use crate::{UserError, net, now, tasks};
 
@@ -709,6 +709,21 @@ impl AccountService {
         d.save(&self.db);
     }
 
+    /// A trade the log tells of, live or read back. One already kept is not added again.
+    pub fn on_trade(&self, trade: &Trade) {
+        let mut d = self.data.write();
+        let Some(game) = d.game.clone() else { return };
+        match self.db.record_trade(&game, trade) {
+            Ok(true) => {
+                d.push_event(format!("Trade with {} added to the history", trade.partner), "info");
+                drop(d);
+                self.bus.signal(Topic::History);
+            }
+            Ok(false) => {}
+            Err(e) => eprintln!("could not add a trade to the history: {e:#}"),
+        }
+    }
+
     /// Links `id` to an account. An id belongs to one account: a link made now wins over an
     /// older one elsewhere.
     fn confirm(self: &Arc<Self>, key: &str, id: &str, source: &str) {
@@ -1145,12 +1160,14 @@ impl AccountService {
             return Ok(TimelineView { days: Vec::new(), trades: Vec::new(), imported: None, own: 0 });
         };
         let (own, past) = self.db.account_days(&key)?;
-        let trades = self.view_of(Some(&key)).trades(self.db.account_trades(&key)?);
+        let (recorded, brought) = self.db.account_trades(&key)?;
+        let imported_trades = brought.len();
+        let trades = self.view_of(Some(&key)).trades(timeline::merge_trades(recorded, brought));
         let imported = self.db.history_import(&key)?.map(|i| ImportedView {
             at: i.at,
             through: i.through,
             days: past.len(),
-            trades: trades.len(),
+            trades: imported_trades,
         });
         let days = timeline::merge(&own, &past, &self.db.reward_times(&key)?);
         Ok(TimelineView { days, trades, imported, own: own.len() })

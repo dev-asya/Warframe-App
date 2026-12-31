@@ -4,6 +4,10 @@
 
 ### Added
 
+- **New trades on the History page.** The app adds a trade when the game's log says it went through:
+  the player, the platinum and the items on both sides. It also finds the ones made while the app
+  was closed, as long as the game has not been started again since. A trade that is in your
+  AlecaFrame import as well counts once. This needs the game in English.
 - **A History page.** Platinum, credits, Endo, Ducats, Aya, Vitus Essence and mastery rank over
   time, and the relics opened. The app adds a day whenever it reads an inventory or a profile. Your
   statistics export from AlecaFrame (`alecaframeStatsExport.json`) fills in the days before that,

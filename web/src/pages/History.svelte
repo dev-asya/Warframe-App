@@ -84,7 +84,7 @@
   {#snippet children(d)}
     <div class="page history">
       <div class="page-head"><div><h1>History</h1>
-        <p>How your account changes over time. A day is added whenever your inventory or profile is read.</p></div><span class="grow"></span>
+        <p>How your account changes over time. A day is added whenever your inventory or profile is read, and a trade once it goes through.</p></div><span class="grow"></span>
         {#if !d.imported}<HistoryImport ondone={page.refresh} />{/if}</div>
       {#if !d.days.length && !d.trades.length}
         <div class="empty"><b>No history yet</b>It starts with the next inventory or profile read. If you used AlecaFrame, import the statistics file it exports (alecaframeStatsExport.json) to fill in the past.</div>
@@ -110,7 +110,7 @@
             {#if sold.length || bought.length}
               <p class="history-sum"><b>{fmt(sum(sold))}p</b> earned from {fmt(sold.length)} sales, <b>{fmt(sum(bought))}p</b> spent on {fmt(bought.length)} purchases</p>
               <BarChart buckets={slots} label="Platinum earned and spent in trades" unit="p" series={[{ name: "earned", cls: "a", values: perSlot(sold) }, { name: "spent", cls: "b", values: perSlot(bought) }]} />
-            {:else}<p class="muted">{d.trades.length ? "No platinum traded in this time." : "Trades come from an AlecaFrame import."}</p>{/if}
+            {:else}<p class="muted">{d.trades.length ? "No platinum traded in this time." : "No trades yet. The ones you make are added from the game's log, and an AlecaFrame import brings earlier ones."}</p>{/if}
           </Card>
           <Card title="Relics opened">
             {#if relics.length}
@@ -139,7 +139,7 @@
       {/if}
       {#if d.imported}
         <Card title="AlecaFrame import">
-          <p class="muted">{fmt(d.imported.days)} days and {fmt(d.imported.trades)} trades{d.imported.through ? `, up to ${when(d.imported.through)}` : ""}. New trades are not recorded by this app yet: export again from AlecaFrame and import that file to add them.</p>
+          <p class="muted">{fmt(d.imported.days)} days and {fmt(d.imported.trades)} trades{d.imported.through ? `, up to ${when(d.imported.through)}` : ""}. Trades you make now are added from the game's log. Importing a newer export adds what was missed, and nothing counts twice.</p>
           <div class="row wrap"><HistoryImport again ondone={page.refresh} /><button class="ghost" onclick={() => (removing = true)}>Remove import</button></div>
         </Card>
       {/if}
@@ -149,7 +149,7 @@
 
 {#if removing}
   <Modal label="Remove the AlecaFrame import" onclose={() => (removing = false)}>
-    <div class="modal-head"><div><h2>Remove the AlecaFrame import?</h2><p class="muted">Its days and all trades go. The days this app recorded itself stay. You can import the file again.</p></div></div>
+    <div class="modal-head"><div><h2>Remove the AlecaFrame import?</h2><p class="muted">Its days and trades go. The days and trades this app recorded itself stay. You can import the file again.</p></div></div>
     <div class="modal-foot"><button onclick={() => (removing = false)}>Cancel</button><button class="primary" onclick={remove}>Remove</button></div>
   </Modal>
 {/if}

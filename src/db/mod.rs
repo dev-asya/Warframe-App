@@ -123,6 +123,17 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE TABLE history_imports (account TEXT PRIMARY KEY, at REAL NOT NULL, through REAL, user_hash TEXT);
     "#,
+    // 6: trades the app read from the log itself, kept apart from the imported ones.
+    r#"
+    CREATE TABLE trades_by_source (
+        account TEXT NOT NULL, source TEXT NOT NULL, t REAL NOT NULL, partner TEXT NOT NULL, kind TEXT NOT NULL,
+        platinum INTEGER NOT NULL, given TEXT NOT NULL, received TEXT NOT NULL,
+        PRIMARY KEY (account, source, t, partner)
+    );
+    INSERT INTO trades_by_source SELECT account, 'alecaframe', t, partner, kind, platinum, given, received FROM account_trades;
+    DROP TABLE account_trades;
+    ALTER TABLE trades_by_source RENAME TO account_trades;
+    "#,
 ];
 
 /// A price is kept in the history at most this often per item, and this long.
@@ -535,16 +546,8 @@ impl Db {
                     s.completion, s.relics
                 ])?;
             }
-            let mut trade = tx.prepare(
-                "INSERT OR REPLACE INTO account_trades (account, t, partner, kind, platinum, given, received)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?;
             for t in &export.trades {
-                let json = |items| {
-                    serde_json::to_string(items).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))
-                };
-                let (given, received) = (json(&t.given)?, json(&t.received)?);
-                trade.execute(params![account, t.t, t.partner, t.kind.as_str(), t.platinum, given, received])?;
+                insert_trade(tx, "REPLACE", account, "alecaframe", t)?;
             }
             tx.execute(
                 "INSERT OR REPLACE INTO history_imports (account, at, through, user_hash) VALUES (?1, ?2, ?3, ?4)",
@@ -604,24 +607,33 @@ impl Db {
         })
     }
 
-    /// An account's trades, newest first.
-    pub fn account_trades(&self, account: &str) -> Result<Vec<Trade>> {
+    /// Keeps a trade the app read from the log. False when it had it already.
+    pub fn record_trade(&self, account: &str, trade: &Trade) -> Result<bool> {
+        self.with(|c| insert_trade(c, "IGNORE", account, "app", trade).map(|n| n > 0))
+    }
+
+    /// An account's trades: the app's own, and the imported ones.
+    pub fn account_trades(&self, account: &str) -> Result<(Vec<Trade>, Vec<Trade>)> {
         self.with(|c| {
             let mut stmt = c.prepare_cached(
-                "SELECT t, partner, kind, platinum, given, received FROM account_trades WHERE account = ?1 ORDER BY t DESC",
+                "SELECT t, partner, kind, platinum, given, received FROM account_trades
+                 WHERE account = ?1 AND source = ?2 ORDER BY t DESC",
             )?;
             let items = |s: String| serde_json::from_str(&s).unwrap_or_default();
-            let rows = stmt.query_map([account], |r| {
-                Ok(Trade {
-                    t: r.get(0)?,
-                    partner: r.get(1)?,
-                    kind: TradeKind::parse(&r.get::<_, String>(2)?),
-                    platinum: r.get(3)?,
-                    given: items(r.get(4)?),
-                    received: items(r.get(5)?),
-                })
-            })?;
-            rows.collect()
+            let mut of = |source: &str| -> rusqlite::Result<Vec<Trade>> {
+                stmt.query_map([account, source], |r| {
+                    Ok(Trade {
+                        t: r.get(0)?,
+                        partner: r.get(1)?,
+                        kind: TradeKind::parse(&r.get::<_, String>(2)?),
+                        platinum: r.get(3)?,
+                        given: items(r.get(4)?),
+                        received: items(r.get(5)?),
+                    })
+                })?
+                .collect()
+            };
+            Ok((of("app")?, of("alecaframe")?))
         })
     }
 
@@ -704,10 +716,20 @@ impl Db {
 
 // ------------------------------------------------------------ rows
 
+/// `known`: what happens to one kept already, REPLACE or IGNORE.
+fn insert_trade(c: &Connection, known: &str, account: &str, source: &str, t: &Trade) -> rusqlite::Result<usize> {
+    let json = |items| serde_json::to_string(items).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()));
+    let (given, received) = (json(&t.given)?, json(&t.received)?);
+    c.prepare_cached(&format!(
+        "INSERT OR {known} INTO account_trades (account, source, t, partner, kind, platinum, given, received)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"
+    ))?
+    .execute(params![account, source, t.t, t.partner, t.kind.as_str(), t.platinum, given, received])
+}
+
 fn forget_import(tx: &Transaction, account: &str) -> rusqlite::Result<()> {
-    // Trades only ever come from an import.
     tx.execute("DELETE FROM account_days WHERE account = ?1 AND source = 'alecaframe'", [account])?;
-    tx.execute("DELETE FROM account_trades WHERE account = ?1", [account])?;
+    tx.execute("DELETE FROM account_trades WHERE account = ?1 AND source = 'alecaframe'", [account])?;
     tx.execute("DELETE FROM history_imports WHERE account = ?1", [account])?;
     Ok(())
 }
@@ -1041,14 +1063,35 @@ mod tests {
     }
 
     #[test]
+    fn trades_kept_before_they_had_a_source_are_imported_ones() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..5] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute("INSERT INTO account_trades VALUES ('a', 5.0, 'Buyer', 'sold', 10, '[]', '[]')", []).unwrap();
+        conn.execute_batch(MIGRATIONS[5]).unwrap();
+        let kept: (String, f64, String, i64) = conn
+            .query_row("SELECT source, t, partner, platinum FROM account_trades", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .unwrap();
+        assert_eq!(kept, ("alecaframe".into(), 5.0, "Buyer".into(), 10));
+    }
+
+    #[test]
     fn an_export_can_be_imported_again_and_removed() {
         let db = Db::memory();
         let mut export = crate::timeline::read_alecaframe(&crate::timeline::tests::export()).unwrap();
         db.record_day("a", &Snapshot { day: 1, t: 1.0, platinum: Some(1), ..Snapshot::default() }).unwrap();
         db.import_history("a", &export, 50.0).unwrap();
         db.import_history("a", &export, 60.0).unwrap();
-        assert_eq!(db.account_trades("a").unwrap().len(), 3, "nothing counts twice");
-        assert_eq!(db.account_trades("a").unwrap()[2], export.trades[0]);
+        // One read from the log, by the same clock each time the log is read.
+        let logged = Trade { t: 9.5, partner: "Logged".into(), ..export.trades[0].clone() };
+        assert!(db.record_trade("a", &logged).unwrap());
+        assert!(!db.record_trade("a", &logged).unwrap());
+        let trades = |db: &Db| db.account_trades("a").unwrap();
+        assert_eq!(trades(&db).1.len(), 3, "nothing counts twice");
+        assert_eq!(trades(&db).1[2], export.trades[0]);
         let (own, imported) = db.account_days("a").unwrap();
         assert_eq!((own.len(), &imported), (1, &export.days));
         assert_eq!(db.history_import("a").unwrap().map(|i| i.at), Some(60.0));
@@ -1057,10 +1100,11 @@ mod tests {
         export.user = Some("other".into());
         export.trades.truncate(1);
         db.import_history("a", &export, 70.0).unwrap();
-        assert_eq!(db.account_trades("a").unwrap().len(), 1);
+        assert_eq!(trades(&db).1.len(), 1);
         db.remove_history_import("a").unwrap();
         let (own, imported) = db.account_days("a").unwrap();
-        assert_eq!((own.len(), imported.len(), db.account_trades("a").unwrap().len()), (1, 0, 0));
+        assert_eq!((own.len(), imported.len()), (1, 0));
+        assert_eq!(trades(&db), (vec![logged], vec![]), "what the app recorded stays");
         assert_eq!(db.history_import("a").unwrap(), None);
     }
 }
