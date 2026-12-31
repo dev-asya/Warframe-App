@@ -760,6 +760,9 @@ button.list-row.click { border-radius: var(--r-control); width: calc(100% + 16px
 .pip.ok { background: var(--raise-2); }
 .icard:hover .pip.ok { background: var(--line-2); }
 .pip.ok img { opacity: 1; filter: none; }
+/* Held, but only as a blueprint. */
+.pip.bp { box-shadow: inset 0 0 0 1.5px var(--now); }
+.pip.bp img { opacity: .6; }
 .pip.want { box-shadow: inset 0 0 0 1.5px var(--yours); }
 .pip .ic { width: 14px; height: 14px; color: var(--faint); }
 .pip.ok .ic { color: var(--text); }

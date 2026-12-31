@@ -7,7 +7,11 @@ import type { DropCoverage } from "./DropCoverage";
 import type { Ingredient } from "./Ingredient";
 import type { Required } from "./Required";
 
-export type ItemDetail = { key: string, uid: string, name: string, category: string, type: string, image: string | null, isPrime: boolean, vaulted: boolean, masteryReq: number, maxRank: number, points: number, maxPoints: number, setSlug: string | null, setPrice: number | null, parts: Array<DetailPart>, buildable: boolean, recipesAvailable: boolean, drops: Array<Drop>, dropCoverage: DropCoverage, requires: Array<Required>, 
+export type ItemDetail = { key: string, uid: string, name: string, category: string, type: string, image: string | null, isPrime: boolean, vaulted: boolean, masteryReq: number, maxRank: number, points: number, maxPoints: number, setSlug: string | null, setPrice: number | null, parts: Array<DetailPart>, 
+/**
+ * "ready", "short", "craft" or "missing" (`View::readiness`).
+ */
+readiness: string, recipesAvailable: boolean, drops: Array<Drop>, dropCoverage: DropCoverage, requires: Array<Required>, 
 /**
  * The builds that consume this item, by name.
  */

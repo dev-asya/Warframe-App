@@ -11,7 +11,7 @@
   import Stepper from "../components/Stepper.svelte";
   import { act, api } from "../lib/api";
   import { changed, openDetails } from "../lib/app.svelte";
-  import { fmt, wiki } from "../lib/format";
+  import { READINESS, fmt, uncrafted, wiki } from "../lib/format";
   import { ICON } from "../lib/game";
   import { loader } from "../lib/loader.svelte";
   import { toast } from "../lib/toasts.svelte";
@@ -91,14 +91,14 @@
     </div>
     <Acquisition name={d.name} drops={d.drops} coverage={d.dropCoverage} />
     {#if d.parts.length}
-      <div class="dsec"><h2>Parts {#if d.buildable}<span class="pill good" title="Counts may include blueprints not built yet; check the foundry and resources">All collected</span>{/if}</h2>
+      <div class="dsec"><h2>Parts {#if READINESS[d.readiness]}<span class="pill {READINESS[d.readiness].pill}" title={READINESS[d.readiness].title}>{READINESS[d.readiness].text}</span>{/if}</h2>
         {#each d.parts as p (p.uid)}
           <div class="part">
             <div class="top"><Art src={p.image} cls="sm" />
               <div class="grow">
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div class="ellipsis" style="cursor:pointer;font-weight:600" onclick={() => openDetails(p.uid)}>{p.name}</div>
-                <div class="meta"><Plat n={p.price} /><Duc n={p.ducats} />{#if p.vaulted}<span class="pill vaulted">Vaulted</span>{/if}</div></div>
+                <div class="meta"><Plat n={p.price} /><Duc n={p.ducats} />{#if p.vaulted}<span class="pill vaulted">Vaulted</span>{/if}{#if uncrafted(p)}<span class="pill amber" title="Held as a blueprint: craft it before the build">To craft</span>{/if}</div></div>
               <div class="row"><span class="muted">{p.need} needed</span><Stepper uid={p.uid} n={p.have} /></div>
             </div>
             {#if p.relics.length}<div class="chips"><RelicChips relics={p.relics} /></div>{/if}

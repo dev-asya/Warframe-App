@@ -529,6 +529,10 @@ fn item_progress(view: &View, it: &Item, plan: &Plan) -> Progress {
         let known = plan.materials.len() as i64 + i64::from(plan.credits > 0);
         return Progress { state: "resources", note, have: known, need: known + unknown.len() as i64 };
     }
+    // Nothing left to farm, but not the build itself yet: its parts are still blueprints.
+    if plan.parts.iter().any(|p| p.builds > 0) {
+        return done("Nothing left to farm: craft its parts first");
+    }
     if plan.parts.iter().any(|p| p.crafting > 0) {
         return done("Ready once its parts are crafted");
     }
@@ -1587,6 +1591,8 @@ mod tests {
         assert_eq!(state(&v, ASH), "resources: Short of Rubedo");
         // With the Rubedo: green.
         let v = view(Some(inventory(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2), (RUBEDO, 400)])), &[ASH]);
+        assert_eq!(state(&v, ASH), "done: Nothing left to farm: craft its parts first");
+        let v = view(Some(inventory(&[(BP, 1), (CHASSIS, 1), (CELL, 2)])), &[ASH]);
         assert_eq!(state(&v, ASH), "done: Ready to build");
         // A crafted chassis needs no Rubedo, but the cells are short.
         let v = view(Some(inventory(&[(BP, 1), (CHASSIS, 1), (CELL, 1)])), &[ASH]);
@@ -1605,6 +1611,47 @@ mod tests {
         let mut inv = inventory(&[]);
         inv.equipment.insert(ASH.into(), crate::sources::Equipment { count: 1, xp: 0 });
         assert_eq!(state(&view(Some(inv), &[ASH]), ASH), "done: Owned");
+    }
+
+    #[test]
+    fn a_part_held_as_a_blueprint_does_not_make_its_equipment_craftable() {
+        // Dante read as craftable with only the blueprints of his parts (2026-12-31).
+        // (readiness, buildable, percent) on the Foundry page; Mastery and the details agree.
+        let on = |v: &View| {
+            let foundry = json(v.foundry());
+            let row = foundry["items"].as_array().unwrap().iter().find(|r| r["uid"] == ASH).unwrap().clone();
+            let mastery = json(v.mastery());
+            let mastery = mastery.as_array().unwrap().iter().find(|r| r["uid"] == ASH).unwrap().clone();
+            let detail = json(v.detail(ASH, &HashSet::new()).unwrap());
+            assert_eq!(row["readiness"], mastery["readiness"]);
+            assert_eq!(row["readiness"], detail["readiness"]);
+            let percent = (row["progress"].as_f64().unwrap() * 100.0) as i64;
+            (row["readiness"].as_str().unwrap().to_string(), row["buildable"].as_bool().unwrap(), percent)
+        };
+        let of = |counts: &[(&str, i64)]| on(&view(Some(inventory(counts)), &[]));
+        let is = |readiness: &str, buildable, percent| (readiness.to_string(), buildable, percent);
+        assert_eq!(of(&[(BP, 1), (CELL, 2)]), is("missing", false, 66));
+        assert_eq!(of(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2), (RUBEDO, 400)]), is("craft", false, 66));
+        assert_eq!(of(&[(BP, 1), (CHASSIS, 1), (CELL, 1)]), is("short", false, 83));
+        assert_eq!(of(&[(BP, 1), (CHASSIS, 1), (CELL, 2)]), is("ready", true, 100));
+        // Credits, when the inventory has them.
+        let mut inv = inventory(&[(BP, 1), (CHASSIS, 1), (CELL, 2)]);
+        inv.currencies.credits = Some(24_999);
+        assert_eq!(on(&view(Some(inv), &[])).0, "short");
+        // A chassis in the foundry is not in hand until it is claimed.
+        let mut inv = inventory(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2)]);
+        inv.foundry.push(FoundryEntry { recipe: Some(CHASSIS_BP.into()), done: None });
+        assert_eq!(on(&view(Some(inv), &[])).0, "craft");
+        // Without the chassis recipe a blueprint is still no chassis.
+        let mut cat = catalog();
+        cat.part_recipes.remove(CHASSIS_BP);
+        let held = inventory(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2)]);
+        assert_eq!(on(&view_of(cat, Some(held), &[])).0, "craft");
+        // Pinned: both parts are there, one of them still to craft.
+        let mut v = view(Some(inventory(&[(BP, 1), (CHASSIS_BP, 1)])), &[]);
+        v.manual = Arc::new(Manual { pinned: vec![ASH.into()], ..Manual::default() });
+        let pinned = json(v.pinned());
+        assert_eq!((&pinned[0]["have"], &pinned[0]["toCraft"]), (&json!(2), &json!(1)));
     }
 
     #[test]

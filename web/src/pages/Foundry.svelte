@@ -16,7 +16,7 @@
   import StatusPill from "../components/StatusPill.svelte";
   import { act } from "../lib/api";
   import { clock, openDetails } from "../lib/app.svelte";
-  import { fmt, wiki } from "../lib/format";
+  import { READINESS, fmt, uncrafted, wiki } from "../lib/format";
   import { ICON } from "../lib/game";
   import { loader } from "../lib/loader.svelte";
   import type { FoundryRow } from "../types/FoundryRow";
@@ -26,7 +26,7 @@
   let { S }: { S: Summary } = $props();
   const page = loader<FoundryView>("foundry", ["inventory", "catalog"]);
   const KINDS = [["", "All"], ["gear", "Equipment"], ["craft", "Parts and gear"]] as const;
-  const SHOW = [["buildable", "Requirements collected"], ["started", "Started"], ["missing", "Not built yet"], ["", "Everything"]] as const;
+  const SHOW = [["buildable", "Ready to craft"], ["started", "Started"], ["missing", "Not built yet"], ["", "Everything"]] as const;
   const isCraft = (r: FoundryRow): r is Extract<FoundryRow, { craft: boolean }> => "craft" in r;
   // The low end of a badge band ("16-18") is the rank that is certain.
   const mr = $derived(S.masteryRank);
@@ -77,7 +77,7 @@
     {@const cats = [...new Set(d.items.map((r) => r.category))].sort()}
     {@const ready = d.items.filter((r) => r.buildable && (isCraft(r) || r.status !== "mastered")).length}
     <div class="page">
-      <div class="page-head"><div><h1>Foundry</h1><p>{d.pending.length} building, and {ready} with every listed part in hand. Part counts can include blueprints you have not built yet; the foundry in game shows the resources.</p></div></div>
+      <div class="page-head"><div><h1>Foundry</h1><p>{d.pending.length} building, and {ready} ready to craft now, with every finished part and resource in hand. A part you only have the blueprint for is outlined: craft it first.</p></div></div>
       {#if d.pending.length}
         <div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Building</h2></div>
           <div class="cards">
@@ -116,22 +116,25 @@
                 {#if r.masteryReq}<span class="mrreq" title="Needs mastery rank {r.masteryReq}"><GameImg path={ICON.mastery} px={14} />{r.masteryReq}</span>{/if}</div>
               <div class="pips">
                 {#each r.parts as p}
-                  <span class="pip" class:ok={p.have >= p.need} title="{p.name} - own {fmt(p.have)} of {fmt(p.need)}">
-                    {#if p.image}<Img src={p.image} px={24} />{:else if p.have >= p.need}<Icon name="check" />{/if}{#if !craft && p.have > 1}<b>{p.have}</b>{/if}</span>
+                  {@const bp = "crafted" in p && uncrafted(p)}
+                  <span class="pip" class:ok={p.have >= p.need && !bp} class:bp title="{p.name} - own {fmt(p.have)} of {fmt(p.need)}{bp ? ', still to craft from its blueprint' : ''}">
+                    {#if p.image}<Img src={p.image} px={24} />{:else if p.have >= p.need && !bp}<Icon name="check" />{/if}{#if !craft && p.have > 1}<b>{p.have}</b>{/if}</span>
                 {/each}
               </div>
               <div class="meta"><span>{r.have} of {r.need} {craft ? "needs met" : "parts"}</span>
-                <span title="How much of everything this build takes you hold: blueprint, parts and resources, each counting the same">{Math.floor(r.progress * 100)}% of ingredients</span>
+                <span title="How much of everything this build takes you hold: blueprint, finished parts and resources, each counting the same">{Math.floor(r.progress * 100)}% of ingredients</span>
                 {#if craft}
                   <span class="pill">{craft.category}</span>{#if craft.held}<span class="pill lotus">{fmt(craft.held)} held</span>{/if}{#if craft.quantity > 1}<span class="faint">makes {craft.quantity}</span>{/if}
                 {:else if "status" in r}<StatusPill status={r.status} />{/if}
-                {#if r.buildable && (craft || ("status" in r && r.status !== "mastered"))}<span class="pill good">{craft ? "Needs met" : "Parts collected"}</span>{/if}
+                {#if craft}{#if craft.buildable}<span class="pill good">Ready to craft</span>{/if}
+                {:else if "readiness" in r && r.status !== "mastered" && READINESS[r.readiness]}
+                  {@const x = READINESS[r.readiness]}<span class="pill {x.pill}" title={x.title}>{x.text}</span>{/if}
                 {#if "vaulted" in r && r.vaulted}<span class="pill vaulted">Vaulted</span>{/if}
                 {#if craft}<a href={wiki(r.name)} target="_blank" rel="noopener" onclick={(e) => e.stopPropagation()}>Where to get</a>{/if}</div>
             </div>
           </div>
         {:else}
-          <div class="empty"><b>Nothing here</b>{st.show === "buildable" ? "No item has all its parts yet." : "Try another filter."}</div>
+          <div class="empty"><b>Nothing here</b>{st.show === "buildable" ? "Nothing has all its finished parts and resources yet. Look under Started." : "Try another filter."}</div>
         {/each}
       </div>
       {#if rows.length > shown}<div style="text-align:center;margin-top:16px"><button onclick={() => { shown += PAGE; }}>Show {fmt(Math.min(PAGE, rows.length - shown))} more</button></div>{/if}
