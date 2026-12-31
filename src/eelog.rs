@@ -100,6 +100,16 @@ const RELICS_CHOSEN: &str = "ThemedProjectionManager.lua: We got all the votes s
 /// Written when a full screen of the interface comes or goes, so not at once after the grid.
 const INPUT_CHANGED: &str = "InitMapping for all devices with bindings";
 const INPUT_GAP: f64 = 3.5;
+/// What a line the game just wrote says about the riven cycling screen (`debug_output`).
+#[cfg(any(windows, test))]
+pub fn live_riven_event(text: &str) -> Option<LogEvent> {
+    let says = |lines: &[&str]| lines.iter().any(|l| text.contains(l));
+    if says(&RIVEN_CYCLING) {
+        Some(LogEvent::RivenScreen { live: true })
+    } else {
+        says(&RIVEN_LEFT).then_some(LogEvent::RivenScreenLeft { live: true })
+    }
+}
 /// Display names carry a trailing platform glyph from the private-use area (U+E000 for PC).
 /// "Logged in <name>" prints the bare name and every later line the glyph form, so never compare
 /// a log name without stripping it.
@@ -589,10 +599,16 @@ pub enum LogEvent {
     Duviri(DuviriOffers),
     RewardScreen,
     RewardScreenClosed,
-    /// The riven cycling screen is open.
-    RivenScreen,
+    /// The riven cycling screen is open. `live`: written just now, not read from the file.
+    RivenScreen {
+        #[cfg_attr(unix, allow(dead_code))]
+        live: bool,
+    },
     /// It may have been left.
-    RivenScreenLeft,
+    RivenScreenLeft {
+        #[cfg_attr(unix, allow(dead_code))]
+        live: bool,
+    },
     /// The game asks which relic to take.
     RelicScreen,
     /// It may have stopped asking.
@@ -866,10 +882,10 @@ impl LogWatcher {
         } else if RIVEN_CYCLING.iter().any(|l| line.contains(l)) {
             self.status().note(line);
             self.riven_active = true;
-            (self.emit)(LogEvent::RivenScreen);
+            (self.emit)(LogEvent::RivenScreen { live: false });
         } else if self.riven_active && RIVEN_LEFT.iter().any(|l| line.contains(l)) {
             self.riven_active = false;
-            (self.emit)(LogEvent::RivenScreenLeft);
+            (self.emit)(LogEvent::RivenScreenLeft { live: false });
         } else if LOADING.iter().any(|h| line.contains(h)) {
             self.status().note(line);
             (self.emit)(LogEvent::Loading);
@@ -927,8 +943,8 @@ mod tests {
         let mut watcher = LogWatcher {
             path_of: Box::new(|| None),
             emit: Box::new(move |event| match event {
-                LogEvent::RivenScreen => captured.lock().unwrap().push("open"),
-                LogEvent::RivenScreenLeft => captured.lock().unwrap().push("left"),
+                LogEvent::RivenScreen { live: false } => captured.lock().unwrap().push("open"),
+                LogEvent::RivenScreenLeft { live: false } => captured.lock().unwrap().push("left"),
                 _ => {}
             }),
             status: Arc::new(Mutex::new(LogStatus::default())),
@@ -949,6 +965,16 @@ mod tests {
             watcher.handle(line);
         }
         assert_eq!(*events.lock().unwrap(), ["open", "open", "left"]);
+        let live = |l| live_riven_event(l);
+        assert!(matches!(
+            live("OmegaRerollSelection.lua: Diorama setup\n"),
+            Some(LogEvent::RivenScreen { live: true })
+        ));
+        assert!(matches!(
+            live("Freed 1,234 bytes of recycled effects"),
+            Some(LogEvent::RivenScreenLeft { live: true })
+        ));
+        assert!(live("Dialog.lua: Dialog::SendResult(4)").is_none());
     }
 
     #[test]

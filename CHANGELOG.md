@@ -14,6 +14,12 @@
   first, then any worth more ducats, each at the refinement you hold and as the average of one
   opening. It also marks relics that drop parts your sets need. Ctrl+F9 starts or hides it, and it
   can be moved or switched off in Settings.
+- **A riven panel that is easier to read and quicker.** Larger, brighter text on a darker panel, with
+  the lowest, lowest in game and median price side by side. A new roll shows after one look at the
+  card when both readings of it agree, instead of always waiting for a second look, and the prices
+  no longer wait for the weapon's picture. On Windows the cycling screen is noticed as the game
+  reports it, not when its log file catches up; if another tool (AlecaFrame, WFInfo) listens to the
+  game already, that tool goes first.
 - **Grades and prices while you cycle a riven.** On the cycling screen the riven panel comes up by
   itself, without F10, and stays until the card is gone. Each new roll is graded and set against
   the roll before it, with what rivens with the positives of each are listed for. With an

@@ -56,11 +56,13 @@ const REWARD_ATTEMPTS: usize = 6;
 /// While the prices are up, the screen is checked this often for the cards still being there.
 const CARDS_CHECK: Duration = Duration::from_millis(400);
 /// On the riven cycling screen: between two looks at the card, and once there was none for
-/// `RIVEN_GONE` looks in a row (a question over it, the roll's animation, or another screen).
-const RIVEN_POLL: Duration = Duration::from_millis(500);
+/// `RIVEN_IDLE`. Every cycle asks a question over the card and turns a new one over, so a card gone
+/// for less is looked for as often as before.
+const RIVEN_POLL: Duration = Duration::from_millis(200);
 const RIVEN_IDLE_POLL: Duration = Duration::from_millis(1500);
-/// So many looks without a card take the panel down.
-const RIVEN_GONE: u32 = 4;
+const RIVEN_IDLE: Duration = Duration::from_secs(15);
+/// So long without a card takes the panel down.
+const RIVEN_GONE: Duration = Duration::from_millis(2500);
 /// So long without a card ends the watch.
 const RIVEN_GIVE_UP: Duration = Duration::from_secs(60);
 /// A card whose pixels did not change is read again this often all the same.
@@ -270,6 +272,13 @@ fn put_listings(r: &mut RivenResult, t: f64, found: &Result<crate::market::Riven
         }
         _ => false,
     }
+}
+
+/// Whether a reading can be shown without a second look at the screen: both ways of preparing the
+/// picture gave it, and its values fit a whole card. A card still turning over lacks a line, and
+/// without that line the others fall outside what a riven with so few stats can roll.
+fn complete(r: &RivenResult, agreed: bool) -> bool {
+    agreed && r.unread == 0 && !r.stats.is_empty() && r.stats.iter().all(|g| !g.out_of_range && !g.sign_conflict)
 }
 
 /// Whether two crops of the card differ by more than noise: bright pixels (its text) that came or
@@ -1042,6 +1051,11 @@ impl ScanService {
                 }
             }
             let ended = Ended(me);
+            // Asked for now, so the first roll's prices need one request less.
+            let (tasks, market) = (ended.0.tasks.clone(), Arc::clone(&ended.0.market));
+            tasks.spawn(async move {
+                let _ = market.riven_weapon_slug("", "").await;
+            });
             ended.0.watch_riven().await;
         });
     }
@@ -1053,18 +1067,19 @@ impl ScanService {
 
     async fn watch_riven(self: &Arc<Self>) {
         let mut last_card = Instant::now();
-        let mut misses = 0;
+        let mut missing = false;
         let mut up = false;
+        let mut pause = Duration::ZERO;
         // The card as last read, and when.
         let mut seen: Option<(Vec<Rgb>, Instant)> = None;
         // A reading waiting for a second one to agree: the card turns over as it is dealt.
         let mut pending: Option<RivenResult> = None;
         loop {
-            let pause = if misses >= RIVEN_GONE { RIVEN_IDLE_POLL } else { RIVEN_POLL };
             tokio::select! {
                 _ = self.stop.cancelled() => return,
                 _ = tokio::time::sleep(pause) => {}
             }
+            pause = if last_card.elapsed() > RIVEN_IDLE { RIVEN_IDLE_POLL } else { RIVEN_POLL };
             let s = self.settings.get();
             if !s.riven_overlay_enabled || !s.riven_overlay_auto {
                 return;
@@ -1097,7 +1112,7 @@ impl ScanService {
             seen = now_seen;
             let card = match read {
                 // The same picture as last time: that reading stands, for a card or for none.
-                None if misses > 0 => None,
+                None if missing => None,
                 None => match pending.take() {
                     Some(r) => Some((r, true)),
                     None => {
@@ -1106,12 +1121,13 @@ impl ScanService {
                         continue;
                     }
                 },
-                Some((frame, Some((read, text)))) if read.stats.len() >= 2 => {
+                Some((frame, Some((read, text, agreed)))) if read.stats.len() >= 2 => {
                     match self.grade_card(&read, &text).await {
                         Ok(r) => {
-                            let agrees = pending
+                            let again = pending
                                 .take()
                                 .is_some_and(|p| p.weapon == r.weapon && rivens::same_roll(&p.stats, &r.stats));
+                            let agrees = again || complete(&r, agreed);
                             let known = matches!(lock(&self.cycling).what(&r), Card::Same);
                             if agrees && !known {
                                 // Kept for replaying a roll that was read wrong.
@@ -1126,8 +1142,8 @@ impl ScanService {
             };
             let Some((card, sure)) = card else {
                 pending = None;
-                misses += 1;
-                if misses == RIVEN_GONE && up {
+                missing = true;
+                if up && last_card.elapsed() > RIVEN_GONE {
                     self.shell.send(UiEvent::HideRiven);
                     up = false;
                 }
@@ -1136,7 +1152,7 @@ impl ScanService {
                 }
                 continue;
             };
-            misses = 0;
+            missing = false;
             last_card = Instant::now();
             lock(&self.cycling).leaving = false;
             if sure {
@@ -1188,9 +1204,19 @@ impl ScanService {
         let Some(uid) = self.catalog.get().item_by_name(&weapon).map(|it| it.uid.clone()) else { return };
         let (me, r) = (Arc::clone(self), Arc::clone(r));
         self.tasks.spawn(async move {
-            // The panel shows the weapon's picture only from the art cache.
+            // The panel shows the weapon's picture only from the art cache; the prices do not wait
+            // for it.
             if let Some(url) = r.image.clone() {
-                let _ = crate::art::get(&url, 128).await;
+                let (me, t) = (Arc::clone(&me), r.t);
+                me.tasks.clone().spawn(async move {
+                    if crate::art::get(&url, 128).await.is_err() {
+                        return;
+                    }
+                    let shown = me.riven().filter(|now| now.t == t && me.settings.get().riven_overlay_enabled);
+                    if let Some(result) = shown {
+                        me.shell.send(UiEvent::Riven { result, fresh: false, stay: false });
+                    }
+                });
             }
             let listings = tokio::select! {
                 _ = me.stop.cancelled() => return,
@@ -1270,6 +1296,17 @@ mod tests {
         s.opened = true;
         let (card, r) = s.take(a(), none);
         assert_eq!((card, r.before.is_none(), r.cycles), (Card::Another, true, None));
+    }
+
+    #[test]
+    fn only_a_whole_card_read_twice_alike_is_shown_at_first_sight() {
+        let whole = || roll(1.0, &[("Damage", 200.0), ("Zoom", 50.0)]);
+        assert!(complete(&whole(), true));
+        assert!(!complete(&whole(), false), "the two readings differ");
+        assert!(!complete(&RivenResult { unread: 1, ..whole() }, true), "a line is missing");
+        let mut odd = whole();
+        odd.stats[0].out_of_range = true;
+        assert!(!complete(&odd, true), "a value no such card can have");
     }
 
     #[test]
