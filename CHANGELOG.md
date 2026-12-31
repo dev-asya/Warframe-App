@@ -22,6 +22,8 @@
   the lowest, lowest in game and median price side by side. A new roll shows after one look at the
   card when both readings of it agree, instead of always waiting for a second look, and the prices
   no longer wait for the weapon's picture.
+- **The riven panel says when it is loading.** It comes up as soon as the cycling screen is noticed,
+  or F10 is pressed, and fills in once the card is read.
 - **Notice the riven cycling screen sooner**, a switch in Settings on Windows, off by default. With
   it on the app listens to the log messages the game sends out, instead of waiting for its log file
   to catch up; if another tool (AlecaFrame, WFInfo) listens already, that tool goes first.
