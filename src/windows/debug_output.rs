@@ -6,6 +6,8 @@
 //! write" and "there is text". DebugView, WFInfo and AlecaFrame read the game this way. Nothing
 //! here opens or touches the game's process.
 //!
+//! Off unless switched on in Settings (`live_log_lines`): until then nothing here is opened.
+//!
 //! Only one listener can work at a time, so another tool goes first: while one listens, its block
 //! is only looked at, often, without its events. That misses lines written in quick succession,
 //! and EE.log still brings those. Without another tool this one listens.
@@ -125,12 +127,17 @@ fn holders(h: &Handle) -> u32 {
     if status == 0 { info.handles } else { 1 }
 }
 
-/// Hands every text the game writes to `line`, on a thread of its own until `stop`.
-pub fn start(line: impl Fn(&str) + Send + 'static, stop: CancellationToken) {
+/// Hands every text the game writes to `line` while `on` says so, on a thread of its own until
+/// `stop`. Switching takes effect within seconds.
+pub fn start(on: impl Fn() -> bool + Send + 'static, line: impl Fn(&str) + Send + 'static, stop: CancellationToken) {
     let spawned = std::thread::Builder::new().name("debug-output".into()).spawn(move || {
         while !stop.is_cancelled() {
+            if !on() {
+                pause(CHECK, &stop);
+                continue;
+            }
             match crate::memscan::find_game_pid() {
-                Some(pid) => follow(pid, OTHERS_FIRST, &line, &stop),
+                Some(pid) => follow(pid, OTHERS_FIRST, &on, &line, &stop),
                 None => pause(LOOK_FOR_GAME, &stop),
             }
         }
@@ -147,13 +154,13 @@ fn pause(time: Duration, stop: &CancellationToken) {
     }
 }
 
-/// Reads what process `pid` writes until it is gone; other tools may listen first for `grace`.
-fn follow(pid: u32, grace: Duration, line: &impl Fn(&str), stop: &CancellationToken) {
+/// Reads what process `pid` writes until it is gone or `on` says no; other tools may listen first for `grace`.
+fn follow(pid: u32, grace: Duration, on: &impl Fn() -> bool, line: &impl Fn(&str), stop: &CancellationToken) {
     let may_listen = Instant::now() + grace;
-    let running = || crate::memscan::find_game_pid() == Some(pid) || pid == std::process::id();
+    let running = || on() && (crate::memscan::find_game_pid() == Some(pid) || pid == std::process::id());
     while !stop.is_cancelled() && running() {
         if someone_listens() {
-            peek(pid, line, stop);
+            peek(pid, line, stop, &running);
         } else if Instant::now() >= may_listen {
             listen(pid, line, stop, &running);
         }
@@ -161,8 +168,8 @@ fn follow(pid: u32, grace: Duration, line: &impl Fn(&str), stop: &CancellationTo
     }
 }
 
-/// Looks at another listener's block until that listener is gone.
-fn peek(pid: u32, line: &impl Fn(&str), stop: &CancellationToken) {
+/// Looks at another listener's block until that listener, or the game, is gone.
+fn peek(pid: u32, line: &impl Fn(&str), stop: &CancellationToken, running: &impl Fn() -> bool) {
     // SAFETY: opens a named mapping for reading.
     let mapping = handle(unsafe { OpenFileMappingW(FILE_MAP_READ, 0, w!("DBWIN_BUFFER")) });
     let Some(block) = mapping.and_then(Block::map) else { return };
@@ -181,7 +188,7 @@ fn peek(pid: u32, line: &impl Fn(&str), stop: &CancellationToken) {
             }
         }
         if Instant::now() >= check {
-            if !someone_listens() {
+            if !someone_listens() || !running() {
                 return;
             }
             check = Instant::now() + CHECK;
@@ -261,8 +268,11 @@ mod tests {
         let has = |text: &str| heard.lock().unwrap().iter().any(|h| h.contains(text));
         let stop = CancellationToken::new();
         let (into, until) = (Arc::clone(&heard), stop.clone());
+        let switch = Arc::new(AtomicBool::new(true));
+        let on = Arc::clone(&switch);
         let thread = std::thread::spawn(move || {
-            follow(std::process::id(), Duration::ZERO, &|l: &str| into.lock().unwrap().push(l.into()), &until);
+            let on = || on.load(Ordering::Relaxed);
+            follow(std::process::id(), Duration::ZERO, &on, &|l: &str| into.lock().unwrap().push(l.into()), &until);
         });
         assert!(wait_for(listening), "nobody else listens");
         let started = Instant::now();
@@ -292,7 +302,9 @@ mod tests {
         assert!(wait_for(listening));
         say("back again\n");
         assert!(wait_for(|| has("back again")));
-        stop.cancel();
+
+        // Switched off in Settings: it lets go of everything.
+        switch.store(false, Ordering::Relaxed);
         thread.join().unwrap();
         assert!(!listening() && !someone_listens(), "nothing is left for the game to wait on");
     }

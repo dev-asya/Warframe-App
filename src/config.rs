@@ -168,6 +168,9 @@ pub struct Settings {
     pub riven_overlay_seconds: u32,
     /// On the riven cycling screen, grade the card by itself and compare every new roll.
     pub riven_overlay_auto: bool,
+    /// Windows: listen to the log lines the game sends out live, to notice the cycling screen
+    /// sooner than EE.log tells of it. Off unless the player asks for it.
+    pub live_log_lines: bool,
     /// When the game asks for a relic, list the held ones worth most at its side.
     pub relic_overlay_enabled: bool,
     /// The edge of the game that list sits at.
@@ -216,6 +219,7 @@ impl Default for Settings {
             riven_overlay_enabled: true,
             riven_overlay_seconds: 20,
             riven_overlay_auto: true,
+            live_log_lines: false,
             relic_overlay_enabled: true,
             relic_side: PinnedSide::Right,
             memory_scan_enabled: false,
