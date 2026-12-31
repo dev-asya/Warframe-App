@@ -6,6 +6,7 @@ import Farming from "../pages/Farming.svelte";
 import Fissures from "../pages/Fissures.svelte";
 import Foundry from "../pages/Foundry.svelte";
 import Helminth from "../pages/Helminth.svelte";
+import History from "../pages/History.svelte";
 import Home from "../pages/Home.svelte";
 import Inventory from "../pages/Inventory.svelte";
 import Market from "../pages/Market.svelte";
@@ -21,7 +22,7 @@ import { NAV, navKey, type NavItem } from "./nav";
 // Every page takes the summary; most ignore it.
 const COMPONENTS: Record<string, Component<any>> = {
   home: Home, mastery: Mastery, primes: Primes, relics: Relics, fissures: Fissures, world: World, standing: Standing,
-  foundry: Foundry, market: Market, rivens: Rivens, builds: Builds, helminth: Helminth, farming: Farming, inventory: Inventory, settings: Settings,
+  foundry: Foundry, market: Market, rivens: Rivens, builds: Builds, helminth: Helminth, farming: Farming, inventory: Inventory, history: History, settings: Settings,
 };
 
 export type PageDef = NavItem & { component: Component<any> };

@@ -1004,6 +1004,32 @@ impl View {
         }
     }
 
+    /// An account's trades with their pictures. A name not in the game data (a riven's, which
+    /// begins with its weapon) falls back to the picture of what it begins with.
+    pub fn trades(&self, trades: Vec<crate::timeline::Trade>) -> Vec<crate::timeline::PastTrade> {
+        let mut known: HashMap<String, Option<String>> = HashMap::new();
+        let mut items = |side: Vec<crate::timeline::Traded>| {
+            side.into_iter()
+                .map(|i| {
+                    let find = || self.inventory_entry(&i.uid).2.or_else(|| self.cat.art_by_name(&i.name));
+                    let image = known.entry(i.uid.clone()).or_insert_with(find).clone();
+                    crate::timeline::TradedItem { uid: i.uid, name: i.name, count: i.count, rank: i.rank, image }
+                })
+                .collect::<Vec<_>>()
+        };
+        trades
+            .into_iter()
+            .map(|t| crate::timeline::PastTrade {
+                t: t.t,
+                kind: t.kind,
+                partner: t.partner,
+                platinum: t.platinum,
+                given: items(t.given),
+                received: items(t.received),
+            })
+            .collect()
+    }
+
     /// (name, kind, picture) for anything an inventory holds: the catalog's names for equipment,
     /// parts and relics, the game's export for the rest, and the uid's last word when neither
     /// knows it.

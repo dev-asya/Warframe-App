@@ -47,6 +47,9 @@ Linux it runs natively next to the game (no Wine needed for the app itself).
   you still need, where it comes from, and put it on the Farming page.
   `userscripts/overframe-build-export.user.js`, for Violentmonkey, adds a button to Overframe that
   copies just the build: mods, arcanes, archon shards and Helminth ability.
+- **History:** platinum, credits, Endo, Ducats, Aya, Vitus Essence and mastery rank over time,
+  recorded each time your inventory is read, with the past and your trades from an AlecaFrame
+  statistics export.
 - **Helminth:** which Warframes you have fed it and the abilities that gave, which are left, and
   what each takes in parts and secretions. Read from the inventory, or ticked off by hand.
 - **Standing:** rank progress for every syndicate, rank-up costs, what's left of today's daily

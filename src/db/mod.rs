@@ -27,6 +27,7 @@ use crate::market::Price;
 use crate::memscan::Sections;
 use crate::services::lock;
 use crate::sources::{Delta, Inventory, Profile};
+use crate::timeline::{Export, Imported, Snapshot, Trade, TradeKind};
 
 /// The schema, one step per version: `user_version` says how many have been applied.
 const MIGRATIONS: &[&str] = &[
@@ -107,6 +108,21 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // 4: Warframes ticked as fed to Helminth.
     "CREATE TABLE manual_fed (account TEXT NOT NULL, uid TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (account, uid));",
+    // 5: the account's history (`timeline.rs`). `source` is "app" or "alecaframe".
+    r#"
+    CREATE TABLE account_days (
+        account TEXT NOT NULL, day INTEGER NOT NULL, source TEXT NOT NULL, t REAL NOT NULL,
+        platinum INTEGER, credits INTEGER, endo INTEGER, ducats INTEGER, aya INTEGER, vitus INTEGER,
+        mastery_rank INTEGER, completion INTEGER, relics INTEGER,
+        PRIMARY KEY (account, day, source)
+    );
+    CREATE TABLE account_trades (
+        account TEXT NOT NULL, t REAL NOT NULL, partner TEXT NOT NULL, kind TEXT NOT NULL,
+        platinum INTEGER NOT NULL, given TEXT NOT NULL, received TEXT NOT NULL,
+        PRIMARY KEY (account, t, partner)
+    );
+    CREATE TABLE history_imports (account TEXT PRIMARY KEY, at REAL NOT NULL, through REAL, user_hash TEXT);
+    "#,
 ];
 
 /// A price is kept in the history at most this often per item, and this long.
@@ -324,6 +340,9 @@ impl Db {
                 "builds",
                 "memscan_sections",
                 "inventory_deltas",
+                "account_days",
+                "account_trades",
+                "history_imports",
             ] {
                 tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
             }
@@ -466,6 +485,154 @@ impl Db {
         })
     }
 
+    // ------------------------------------------------------------ account history
+
+    /// Keeps what the app read of an account on a day. The latest read of the day stands; what it
+    /// did not have is kept from an earlier one. The rank is only ever gained.
+    pub fn record_day(&self, account: &str, s: &Snapshot) -> Result<()> {
+        const HELD: [&str; 6] = ["platinum", "credits", "endo", "ducats", "aya", "vitus"];
+        let held = HELD.map(|c| {
+            format!(
+                "{c} = CASE WHEN excluded.t >= t THEN COALESCE(excluded.{c}, {c}) ELSE COALESCE({c}, excluded.{c}) END"
+            )
+        });
+        let sql = format!(
+            "INSERT INTO account_days (account, day, source, t, platinum, credits, endo, ducats, aya, vitus, mastery_rank)
+             VALUES (?1, ?2, 'app', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (account, day, source) DO UPDATE SET {}, t = MAX(t, excluded.t),
+                 mastery_rank = MAX(COALESCE(mastery_rank, excluded.mastery_rank), COALESCE(excluded.mastery_rank, mastery_rank))",
+            held.join(", ")
+        );
+        self.with(|c| {
+            c.execute(
+                &sql,
+                params![account, s.day, s.t, s.platinum, s.credits, s.endo, s.ducats, s.aya, s.vitus, s.mastery_rank],
+            )
+            .map(|_| ())
+        })
+    }
+
+    /// Adds an AlecaFrame export to an account's history. A later export of the same user adds to
+    /// the earlier one; another user's replaces it.
+    pub fn import_history(&self, account: &str, export: &Export, at: f64) -> Result<()> {
+        self.transaction(|tx| {
+            let before = tx
+                .query_row("SELECT user_hash FROM history_imports WHERE account = ?1", [account], |r| {
+                    r.get::<_, Option<String>>(0)
+                })
+                .optional()?;
+            if before.is_some_and(|user| user != export.user) {
+                forget_import(tx, account)?;
+            }
+            let mut day = tx.prepare(
+                "INSERT OR REPLACE INTO account_days (account, day, source, t, platinum, credits, endo, ducats, aya, vitus,
+                     mastery_rank, completion, relics)
+                 VALUES (?1, ?2, 'alecaframe', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            )?;
+            for s in &export.days {
+                day.execute(params![
+                    account, s.day, s.t, s.platinum, s.credits, s.endo, s.ducats, s.aya, s.vitus, s.mastery_rank,
+                    s.completion, s.relics
+                ])?;
+            }
+            let mut trade = tx.prepare(
+                "INSERT OR REPLACE INTO account_trades (account, t, partner, kind, platinum, given, received)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for t in &export.trades {
+                let json = |items| {
+                    serde_json::to_string(items).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))
+                };
+                let (given, received) = (json(&t.given)?, json(&t.received)?);
+                trade.execute(params![account, t.t, t.partner, t.kind.as_str(), t.platinum, given, received])?;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO history_imports (account, at, through, user_hash) VALUES (?1, ?2, ?3, ?4)",
+                params![account, at, export.through, export.user],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Takes the imported days and trades out of an account's history; the app's own days stay.
+    pub fn remove_history_import(&self, account: &str) -> Result<()> {
+        self.transaction(|tx| forget_import(tx, account))
+    }
+
+    pub fn history_import(&self, account: &str) -> Result<Option<Imported>> {
+        self.with(|c| {
+            c.query_row("SELECT at, through, user_hash FROM history_imports WHERE account = ?1", [account], |r| {
+                Ok(Imported { at: r.get(0)?, through: r.get(1)?, user: r.get(2)? })
+            })
+            .optional()
+        })
+    }
+
+    /// The account an AlecaFrame user's export was imported for.
+    pub fn history_import_owner(&self, user: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            c.query_row("SELECT account FROM history_imports WHERE user_hash = ?1", [user], |r| r.get(0)).optional()
+        })
+    }
+
+    /// An account's days, oldest first: the app's own, and the imported ones.
+    pub fn account_days(&self, account: &str) -> Result<(Vec<Snapshot>, Vec<Snapshot>)> {
+        self.with(|c| {
+            let mut stmt = c.prepare_cached(
+                "SELECT day, t, platinum, credits, endo, ducats, aya, vitus, mastery_rank, completion, relics
+                 FROM account_days WHERE account = ?1 AND source = ?2 ORDER BY day",
+            )?;
+            let mut of = |source: &str| -> rusqlite::Result<Vec<Snapshot>> {
+                stmt.query_map([account, source], |r| {
+                    Ok(Snapshot {
+                        day: r.get(0)?,
+                        t: r.get(1)?,
+                        platinum: r.get(2)?,
+                        credits: r.get(3)?,
+                        endo: r.get(4)?,
+                        ducats: r.get(5)?,
+                        aya: r.get(6)?,
+                        vitus: r.get(7)?,
+                        mastery_rank: r.get(8)?,
+                        completion: r.get(9)?,
+                        relics: r.get(10)?,
+                    })
+                })?
+                .collect()
+            };
+            Ok((of("app")?, of("alecaframe")?))
+        })
+    }
+
+    /// An account's trades, newest first.
+    pub fn account_trades(&self, account: &str) -> Result<Vec<Trade>> {
+        self.with(|c| {
+            let mut stmt = c.prepare_cached(
+                "SELECT t, partner, kind, platinum, given, received FROM account_trades WHERE account = ?1 ORDER BY t DESC",
+            )?;
+            let items = |s: String| serde_json::from_str(&s).unwrap_or_default();
+            let rows = stmt.query_map([account], |r| {
+                Ok(Trade {
+                    t: r.get(0)?,
+                    partner: r.get(1)?,
+                    kind: TradeKind::parse(&r.get::<_, String>(2)?),
+                    platinum: r.get(3)?,
+                    given: items(r.get(4)?),
+                    received: items(r.get(5)?),
+                })
+            })?;
+            rows.collect()
+        })
+    }
+
+    /// When the app read each of an account's reward screens.
+    pub fn reward_times(&self, account: &str) -> Result<Vec<f64>> {
+        self.with(|c| {
+            let mut stmt = c.prepare_cached("SELECT t FROM reward_history WHERE account = ?1 ORDER BY t")?;
+            stmt.query_map([account], |r| r.get(0))?.collect()
+        })
+    }
+
     // ------------------------------------------------------------ prices
 
     /// warframe.market's prices kept for a platform.
@@ -536,6 +703,14 @@ impl Db {
 }
 
 // ------------------------------------------------------------ rows
+
+fn forget_import(tx: &Transaction, account: &str) -> rusqlite::Result<()> {
+    // Trades only ever come from an import.
+    tx.execute("DELETE FROM account_days WHERE account = ?1 AND source = 'alecaframe'", [account])?;
+    tx.execute("DELETE FROM account_trades WHERE account = ?1", [account])?;
+    tx.execute("DELETE FROM history_imports WHERE account = ?1", [account])?;
+    Ok(())
+}
 
 fn set_meta(tx: &Transaction, key: &str, value: Option<&str>) -> rusqlite::Result<()> {
     match value {
@@ -840,5 +1015,52 @@ mod tests {
         assert!(db.migrate(None).is_err());
         let version: i64 = lock(&db.conn).pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(version, 0);
+    }
+
+    #[test]
+    fn the_latest_read_of_a_day_stands() {
+        let db = Db::memory();
+        let read = |t: f64, platinum: Option<i64>, endo: Option<i64>| Snapshot {
+            day: 3,
+            t,
+            platinum,
+            endo,
+            ..Snapshot::default()
+        };
+        db.record_day("a", &read(20.0, Some(5), None)).unwrap();
+        // The profile's rank, with no read of what is held.
+        db.record_day("a", &Snapshot { day: 3, mastery_rank: Some(9), ..Snapshot::default() }).unwrap();
+        // An older file: only what was not known yet.
+        db.record_day("a", &read(10.0, Some(1), Some(70))).unwrap();
+        db.record_day("a", &read(30.0, Some(6), None)).unwrap();
+        let (own, imported) = db.account_days("a").unwrap();
+        assert!(imported.is_empty());
+        assert_eq!(own.len(), 1);
+        assert_eq!((own[0].platinum, own[0].endo, own[0].mastery_rank, own[0].t), (Some(6), Some(70), Some(9), 30.0));
+        assert!(db.account_days("b").unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn an_export_can_be_imported_again_and_removed() {
+        let db = Db::memory();
+        let mut export = crate::timeline::read_alecaframe(&crate::timeline::tests::export()).unwrap();
+        db.record_day("a", &Snapshot { day: 1, t: 1.0, platinum: Some(1), ..Snapshot::default() }).unwrap();
+        db.import_history("a", &export, 50.0).unwrap();
+        db.import_history("a", &export, 60.0).unwrap();
+        assert_eq!(db.account_trades("a").unwrap().len(), 3, "nothing counts twice");
+        assert_eq!(db.account_trades("a").unwrap()[2], export.trades[0]);
+        let (own, imported) = db.account_days("a").unwrap();
+        assert_eq!((own.len(), &imported), (1, &export.days));
+        assert_eq!(db.history_import("a").unwrap().map(|i| i.at), Some(60.0));
+        assert_eq!(db.history_import_owner("abc").unwrap().as_deref(), Some("a"));
+        // Another user's file does not mix with the first one's.
+        export.user = Some("other".into());
+        export.trades.truncate(1);
+        db.import_history("a", &export, 70.0).unwrap();
+        assert_eq!(db.account_trades("a").unwrap().len(), 1);
+        db.remove_history_import("a").unwrap();
+        let (own, imported) = db.account_days("a").unwrap();
+        assert_eq!((own.len(), imported.len(), db.account_trades("a").unwrap().len()), (1, 0, 0));
+        assert_eq!(db.history_import("a").unwrap(), None);
     }
 }

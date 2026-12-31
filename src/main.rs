@@ -42,6 +42,7 @@ mod sources;
 mod standing;
 mod suggestions;
 mod tasks;
+mod timeline;
 mod tray_icon;
 mod update;
 mod vendors;

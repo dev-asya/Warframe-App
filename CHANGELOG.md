@@ -4,6 +4,11 @@
 
 ### Added
 
+- **A History page.** Platinum, credits, Endo, Ducats, Aya, Vitus Essence and mastery rank over
+  time, and the relics opened. The app adds a day whenever it reads an inventory or a profile. Your
+  statistics export from AlecaFrame (`alecaframeStatsExport.json`) fills in the days before that,
+  and brings every trade: platinum earned and spent, and a list to search. Importing a newer export
+  adds to the first, nothing counts twice, and the import can be removed again.
 - **Which relic to take.** When the game asks for a relic, before a fissure and between the rounds
   of an endless one, a panel at the side lists the ones you hold for that tier: the most platinum
   first, then any worth more ducats, each at the refinement you hold and as the average of one

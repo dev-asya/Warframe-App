@@ -30,6 +30,7 @@ use crate::market::Market;
 use crate::memscan;
 use crate::notifier;
 use crate::sources::{self, Delta, Inventory, Profile};
+use crate::timeline::{self, Export, ExportPreview, ImportedView, Snapshot, TimelineView};
 use crate::views::View;
 use crate::{UserError, net, now, tasks};
 
@@ -349,6 +350,22 @@ fn want(m: &mut accounts::Manual, wanted: Vec<(String, Option<i64>)>) {
     }
 }
 
+fn record(db: &Db, key: &str, day: &Snapshot) {
+    if let Err(e) = db.record_day(key, day) {
+        eprintln!("could not add to the account's history: {e:#}");
+    }
+}
+
+/// Adds the inventory and the profile an account has to its history.
+fn record_reads(db: &Db, acc: &Account) {
+    if let Some(inv) = &acc.inventory {
+        record(db, &acc.key, &Snapshot::of_inventory(inv));
+    }
+    if let Some(prof) = acc.profile.as_ref().filter(|p| p.mastery_rank.is_some()) {
+        record(db, &acc.key, &Snapshot::of_profile(prof));
+    }
+}
+
 impl AccountService {
     /// The accounts kept in `db`; `notes` (what opening the database had to say) go to the
     /// activity list.
@@ -379,6 +396,10 @@ impl AccountService {
         }
         for note in notes {
             data.push_event(note, "info");
+        }
+        // What was read before the app kept a history is its first day.
+        for acc in &data.accounts {
+            record_reads(&db, acc);
         }
         Ok(Arc::new(AccountService {
             data: Watched::new(data, bus),
@@ -988,6 +1009,9 @@ impl AccountService {
             if let Err(e) = self.db.save_profile(&target, &prof) {
                 eprintln!("could not save the profile: {e:#}");
             }
+            if prof.mastery_rank.is_some() {
+                record(&self.db, &target, &Snapshot::of_profile(&prof));
+            }
         }
         let name = d.name_of(&target);
         d.push_event(format!("Profile updated: {name}, {} items with mastery XP", prof.xp.len()), "info");
@@ -1026,6 +1050,7 @@ impl AccountService {
             }
             acc.deltas.retain(|c| c.t > as_of);
             acc.inventory = Some(Arc::clone(&inv));
+            record(&self.db, key, &Snapshot::of_inventory(&inv));
         }
         let equipment: i64 = inv.equipment.values().map(|e| e.count).sum();
         let source = inv.source.clone().unwrap_or_default();
@@ -1115,6 +1140,94 @@ impl AccountService {
         // One saved before rivens were kept misses them: the same sync has something new for it.
         let whole = |i: &&Arc<Inventory>| i.upgrades.is_none() || i.rivens.is_some();
         self.data.read().get(key).and_then(|a| a.inventory.as_ref().filter(whole).map(|i| (i.synced_at, i.sections)))
+    }
+
+    // ------------------------------------------------------------ history
+
+    /// How the account shown changed over time.
+    pub fn timeline(&self) -> Result<TimelineView> {
+        let Some(key) = self.active_key() else {
+            return Ok(TimelineView { days: Vec::new(), trades: Vec::new(), imported: None, own: 0 });
+        };
+        let (own, past) = self.db.account_days(&key)?;
+        let trades = self.view_of(Some(&key)).trades(self.db.account_trades(&key)?);
+        let imported = self.db.history_import(&key)?.map(|i| ImportedView {
+            at: i.at,
+            through: i.through,
+            days: past.len(),
+            trades: trades.len(),
+        });
+        let days = timeline::merge(&own, &past, &self.db.reward_times(&key)?);
+        Ok(TimelineView { days, trades, imported, own: own.len() })
+    }
+
+    /// Reads an AlecaFrame export for the account `key`. Refused when that AlecaFrame user's
+    /// history already belongs to another account here.
+    fn read_history(&self, key: Option<&str>, data: &Value) -> Result<Export> {
+        let export = timeline::read_alecaframe(data)?;
+        let owner = export.user.as_deref().map(|u| self.db.history_import_owner(u)).transpose()?.flatten();
+        if let Some(other) = owner.filter(|o| Some(o.as_str()) != key) {
+            let other = self.data.read().name_of(&other);
+            return Err(UserError::new(format!(
+                "This AlecaFrame user's history is already in {other}'s. Switch to {other} to add to it, or remove it there first."
+            ))
+            .into());
+        }
+        Ok(export)
+    }
+
+    /// What an AlecaFrame export holds, for the user to confirm before it is imported.
+    pub fn preview_history(&self, data: &Value) -> Result<ExportPreview> {
+        let (key, name, rank) = {
+            let d = self.data.read();
+            let acc = d.active();
+            (
+                acc.map(|a| a.key.clone()),
+                acc.map_or_else(|| "Account 1".to_string(), |a| a.name.clone()),
+                acc.and_then(|a| a.mastery_rank_max().or_else(|| a.mastery_rank())),
+            )
+        };
+        let export = self.read_history(key.as_deref(), data)?;
+        let before = key.as_deref().map(|k| self.db.history_import(k)).transpose()?.flatten();
+        Ok(ExportPreview {
+            warning: export.doubt(rank, &name),
+            account: name,
+            days: export.days.len(),
+            trades: export.trades.len(),
+            from: export.first(),
+            until: export.last(),
+            skipped: export.skipped,
+            replaces: before.is_some_and(|b| b.user != export.user),
+        })
+    }
+
+    /// Adds an AlecaFrame export to the history of the account shown.
+    pub fn import_history(&self, data: &Value) -> Result<()> {
+        let export = self.read_history(self.active_key().as_deref(), data)?;
+        let key = {
+            let mut d = self.data.write();
+            let key = d.active_or_new();
+            d.save(&self.db);
+            key
+        };
+        self.db.import_history(&key, &export, now())?;
+        let mut d = self.data.write();
+        let name = d.name_of(&key);
+        d.push_event(
+            format!("{name}'s AlecaFrame history imported: {} days, {} trades", export.days.len(), export.trades.len()),
+            "info",
+        );
+        drop(d);
+        self.bus.signal(Topic::History);
+        Ok(())
+    }
+
+    /// Takes the AlecaFrame import out of the history of the account shown.
+    pub fn remove_history_import(&self) -> Result<()> {
+        let key = self.active_key().ok_or_else(|| UserError::new("No account to remove it from."))?;
+        self.db.remove_history_import(&key)?;
+        self.bus.signal(Topic::History);
+        Ok(())
     }
 
     // ------------------------------------------------------------ what the user sets by hand

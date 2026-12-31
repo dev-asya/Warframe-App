@@ -71,6 +71,7 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
         .route("/api/tasks/relics", get(|State(e): State<Engine>| async move { answer(e.relic_runs().await) }))
         .route("/api/item", get(item))
         .route("/api/history", get(|s: State<Engine>| view(s, |e| Ok(e.history()))))
+        .route("/api/timeline", get(|s: State<Engine>| view(s, |e| e.accounts.timeline())))
         .route("/api/riven", get(riven_table))
         .route("/api/rivens", get(|State(e): State<Engine>| async move { answer(e.rivens().await) }))
         .route("/api/rivens/owned", get(|s: State<Engine>| view(s, |e| Ok(e.owned_rivens()))))
@@ -128,6 +129,19 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
             post(|s: State<Engine>, JsonBody(b): Import| {
                 change(s, move |e| e.accounts.import_inventory(&b, "imported file").map(|_| ()))
             }),
+        )
+        // AlecaFrame's statistics export: what it holds, then the import itself.
+        .route(
+            "/api/timeline/read",
+            post(|s: State<Engine>, JsonBody(b): Import| view(s, move |e| e.accounts.preview_history(&b))),
+        )
+        .route(
+            "/api/timeline/import",
+            post(|s: State<Engine>, JsonBody(b): Import| change(s, move |e| e.accounts.import_history(&b))),
+        )
+        .route(
+            "/api/timeline/remove-import",
+            post(|s: State<Engine>, _: Body| change(s, |e| e.accounts.remove_history_import())),
         )
         .route(
             "/api/inventory/clear",

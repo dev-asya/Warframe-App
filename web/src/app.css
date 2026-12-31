@@ -1536,3 +1536,55 @@ pre.lines:empty { display: none; }
   .helminth-row .main.wide { flex: 1 1 100%; order: 3; }
   .helminth-row .side { flex-basis: auto; }
 }
+
+/* ---------------------------------------------------------------- the History page */
+.history { display: grid; gap: 16px; }
+.history .page-head, .history .toolbar { margin-bottom: 0; }
+.history .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 720px) { .history .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.history .tile { height: auto; align-content: start; text-align: left; white-space: normal; display: grid; gap: 3px; font: inherit; color: inherit; justify-content: stretch; }
+.history .tile > span { font-weight: 450; }
+.history .tile.on { background: var(--raise); }
+.history-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 16px; }
+.history-sum { margin: 0 0 10px; color: var(--muted); }
+.history-sum b { color: var(--text); }
+.history-filter { gap: 8px; margin-bottom: 8px; }
+.history-more { margin-top: 12px; }
+/* Charts: two series colours, told apart by the colour-blind too, on a card (checked for contrast). */
+.chart { position: relative; min-width: 0; --series-a: #4c94d8; --series-b: #c98a2b; }
+.legend { --series-a: #4c94d8; --series-b: #c98a2b; display: inline-flex; gap: 14px; font-size: var(--t-13); color: var(--text-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart svg { display: block; border-radius: var(--r-tag); }
+.chart .grid { stroke: var(--line); }
+.chart text { fill: var(--muted); font: 450 var(--t-12) / 1 var(--font); }
+.chart text.y { text-anchor: end; }
+.chart .line { fill: none; stroke: var(--series-a); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .bridge { fill: none; stroke: var(--line-2); stroke-width: 1; }
+.chart .dot { fill: var(--series-a); stroke: var(--card); stroke-width: 2; }
+.chart .dot.small { stroke: none; }
+.chart .cross { stroke: var(--faint); }
+.chart .slot { fill: var(--raise); }
+.chart .bar.a { fill: var(--series-a); }
+.chart .bar.b { fill: var(--series-b); }
+.chart i.key, .legend i.key { width: 10px; height: 10px; border-radius: 3px; background: var(--series-a); }
+.chart i.key.b, .legend i.key.b { background: var(--series-b); }
+.chart-tip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  margin-left: 12px;
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  background: var(--raise-2);
+  box-shadow: 0 6px 20px rgba(3, 6, 16, 0.45);
+  font-size: var(--t-13);
+  color: var(--text-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.chart-tip.flip { transform: translateX(calc(-100% - 24px)); }
+.chart-tip b { color: var(--text); }
+.chart-tip .row { gap: 6px; }
+/* Read out, not shown. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

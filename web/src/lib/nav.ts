@@ -33,6 +33,7 @@ export const NAV: NavItem[] = [
     badge: (S) => S.tasks.done, badgeTitle: (n) => `${n} farming task${n === 1 ? "" : "s"} done`,
   },
   { id: "inventory", title: "Inventory", icon: "inventory" },
+  { id: "history", title: "History", icon: "history" },
   { id: "settings", title: "Settings", icon: "settings" },
 ];
 
