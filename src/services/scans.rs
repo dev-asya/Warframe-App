@@ -63,6 +63,8 @@ const RIVEN_IDLE_POLL: Duration = Duration::from_millis(1500);
 const RIVEN_IDLE: Duration = Duration::from_secs(15);
 /// So long without a card takes the panel down.
 const RIVEN_GONE: Duration = Duration::from_millis(2500);
+/// The same for a panel that says a card is being read: the screen may still be fading in.
+const RIVEN_LOADING: Duration = Duration::from_secs(5);
 /// So long without a card ends the watch.
 const RIVEN_GIVE_UP: Duration = Duration::from_secs(60);
 /// A card whose pixels did not change is read again this often all the same.
@@ -161,6 +163,10 @@ pub struct RivenResult {
     pub cycles: Option<i64>,
     /// The Kuva held when the inventory was read.
     pub kuva: Option<i64>,
+    /// For the panel only: a card is being read. With stats, they are the last roll's.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub loading: bool,
 }
 
 /// The roll a new one is compared with.
@@ -189,6 +195,8 @@ struct Cycling {
     leaving: bool,
     /// No card was read yet since the watch began: it may be another riven of the same weapon.
     opened: bool,
+    /// The log says the screen opened: the panel comes up before the card is read.
+    announce: bool,
     shown: Option<RivenResult>,
     before: Option<RivenResult>,
     cycles: Option<i64>,
@@ -946,8 +954,11 @@ impl ScanService {
         let cat = self.catalog.get();
         let scales = self.ui_scales();
         let weapons = cat.riven_weapons();
+        let me = Arc::clone(self);
         let read = blocking(move || {
             screenshot::capture(settings.screenshot_tool).and_then(|frame| {
+                // Only now: the panel must not be in the picture.
+                me.show_riven_loading(true, false);
                 let (r, text, centred) = ocr::read_riven(&frame, &weapons, &scales)?;
                 Ok((frame, r, text, centred))
             })
@@ -966,7 +977,7 @@ impl ScanService {
         // The cycling screen can be up before the log says so: from here on it is watched, and a
         // card in the middle of any other screen keeps its panel until it is gone.
         if centred {
-            self.on_riven_screen();
+            self.start_riven_watch(false);
         }
         if centred && lock(&self.cycling).running {
             return self.show_card(r, true).await;
@@ -1022,12 +1033,30 @@ impl ScanService {
         }
     }
 
+    /// Says over the game that a riven is being read: in place of everything (`fresh`), or on the
+    /// panel that still shows the last roll.
+    fn show_riven_loading(&self, fresh: bool, stay: bool) {
+        if !self.settings.get().riven_overlay_enabled {
+            return;
+        }
+        let last = if fresh { None } else { self.riven() };
+        let last = last.as_deref().cloned().unwrap_or_default();
+        let result = Arc::new(RivenResult { loading: true, ..last });
+        self.shell.send(UiEvent::Riven { result, fresh, stay });
+    }
+
     // ------------------------------------------------------------ the cycling screen
+
+    /// The log says the riven cycling screen opened: the panel comes up at once, and the card is
+    /// watched.
+    pub fn on_riven_screen(self: &Arc<Self>) {
+        self.start_riven_watch(true);
+    }
 
     /// The riven cycling screen is open: from now on every roll on it is graded and compared with
     /// the one before it, until the card is gone. Only with a screenshot tool that is quick and
     /// silent.
-    pub fn on_riven_screen(self: &Arc<Self>) {
+    fn start_riven_watch(self: &Arc<Self>, announce: bool) {
         let s = self.settings.get();
         if !s.riven_overlay_enabled || !s.riven_overlay_auto || !screenshot::cheap(s.screenshot_tool) {
             return;
@@ -1035,6 +1064,7 @@ impl ScanService {
         {
             let mut c = lock(&self.cycling);
             c.leaving = false;
+            c.announce = announce;
             if c.running || self.stop.is_cancelled() {
                 return;
             }
@@ -1069,6 +1099,8 @@ impl ScanService {
         let mut last_card = Instant::now();
         let mut missing = false;
         let mut up = false;
+        // What is up says that a card is being read.
+        let mut loading = false;
         let mut pause = Duration::ZERO;
         // The card as last read, and when.
         let mut seen: Option<(Vec<Rgb>, Instant)> = None;
@@ -1083,6 +1115,14 @@ impl ScanService {
             let s = self.settings.get();
             if !s.riven_overlay_enabled || !s.riven_overlay_auto {
                 return;
+            }
+            let announced = std::mem::take(&mut lock(&self.cycling).announce);
+            if announced && !up {
+                self.show_riven_loading(true, true);
+                (up, loading) = (true, true);
+                last_card = Instant::now();
+                // The card is read again even if it looks as it did.
+                seen = None;
             }
             let one_scan_at_a_time = self.scan_lock.lock().await;
             let (scales, weapons) = (self.ui_scales(), self.catalog.get().riven_weapons());
@@ -1143,9 +1183,9 @@ impl ScanService {
             let Some((card, sure)) = card else {
                 pending = None;
                 missing = true;
-                if up && last_card.elapsed() > RIVEN_GONE {
+                if up && last_card.elapsed() > if loading { RIVEN_LOADING } else { RIVEN_GONE } {
                     self.shell.send(UiEvent::HideRiven);
-                    up = false;
+                    (up, loading) = (false, false);
                 }
                 if lock(&self.cycling).leaving || last_card.elapsed() > RIVEN_GIVE_UP {
                     return;
@@ -1156,9 +1196,13 @@ impl ScanService {
             last_card = Instant::now();
             lock(&self.cycling).leaving = false;
             if sure {
-                self.show_card(card, !up).await;
-                up = true;
+                self.show_card(card, !up || loading).await;
+                (up, loading) = (true, false);
             } else {
+                if up && !loading {
+                    self.show_riven_loading(false, true);
+                    loading = true;
+                }
                 pending = Some(card);
             }
         }

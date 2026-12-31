@@ -260,7 +260,9 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
     let sub = Style::new(Face::Label, 15.5 * u, RIVEN);
     let badge = Style::new(Face::Display, 25.0 * u, DARK);
     let pic_w = pic.map_or(0.0, |p| p.width() as f32 + 8.0 * u);
-    let badge_w = r.overall.map_or(0.0, |g| badge.width(g) + 14.0 * u);
+    // The last roll's grade would pass for the one being read.
+    let overall = r.overall.filter(|_| !r.loading);
+    let badge_w = overall.map_or(0.0, |g| badge.width(g) + 14.0 * u);
     let h = (weapon.line() + sub.line()).max(pic.map_or(0.0, |p| p.height() as f32)).max(badge.line());
     if let Some(p) = pic {
         c.picture(p, x, y + (h - p.height() as f32) / 2.0);
@@ -268,7 +270,7 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
     let names = iw - pic_w - if badge_w > 0.0 { badge_w + 8.0 * u } else { 0.0 };
     c.text(weapon, x + pic_w, y + weapon.ascent(), &weapon.fit(r.weapon.as_deref().unwrap_or("Riven"), names));
     c.text(sub, x + pic_w, y + weapon.line() + sub.ascent(), &sub.fit(&summary(r), names));
-    if let Some(grade) = r.overall {
+    if let Some(grade) = overall {
         let bx = x + iw - badge_w;
         let by = y + (h - badge.line()) / 2.0;
         c.fill(bx, by, badge_w, badge.line(), TAG_CORNER * u, grade_colour(grade));
@@ -287,6 +289,9 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
     if let Some(err) = &r.error {
         wrapped(c, &mut y, err);
         return y + pad + 1.0;
+    }
+    if r.loading && r.stats.is_empty() {
+        return placeholders(c, x, y, iw, gap, u) + pad + 1.0;
     }
     for g in &r.stats {
         y += gap;
@@ -313,6 +318,9 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
 
 /// "3 positives and 1 negative, 1 not readable"
 fn summary(r: &RivenResult) -> String {
+    if r.loading {
+        return if r.stats.is_empty() { "Reading the card…" } else { "Reading the new roll…" }.into();
+    }
     match (&r.error, r.positives, r.negatives) {
         (Some(_), _, _) => "Riven".to_string(),
         (None, Some(p), Some(n)) => {
@@ -325,6 +333,27 @@ fn summary(r: &RivenResult) -> String {
         }
         _ => String::new(),
     }
+}
+
+/// Empty bars where the stats and the prices will be, while the card is read. Where they end.
+fn placeholders(c: &mut Canvas, x: f32, mut y: f32, w: f32, gap: f32, u: f32) -> f32 {
+    let line = Style::new(Face::Display, 21.0 * u, STAT).line();
+    let bar = (6.0 * u).max(3.0);
+    let text = 13.0 * u;
+    for name in [0.62, 0.5, 0.7, 0.44] {
+        y = rule(c, x, y + gap, w, u);
+        let at = y + (line - text) / 2.0;
+        c.fill(x, at, 24.0 * u, text, bar / 2.0, CHIP);
+        c.fill(x + 36.0 * u, at, w * name, text, bar / 2.0, CHIP);
+        y += line + 3.0 * u;
+        c.fill(x, y, w, bar, bar / 2.0, CHIP);
+        y += bar;
+    }
+    y = rule(c, x, y + gap, w, u);
+    for k in 0..3 {
+        c.fill(x + k as f32 * w / 3.0, y + 4.0 * u, w * 0.24, 22.0 * u, bar / 2.0, CHIP);
+    }
+    y + 30.0 * u
 }
 
 /// A line above a block, and the space under it.

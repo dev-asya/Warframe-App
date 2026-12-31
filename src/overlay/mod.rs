@@ -459,10 +459,13 @@ mod tests {
         {
             for ui_scale in [0.5, 0.85, 1.0, 1.25] {
                 let screen = Screen { game: Rect { x: 0, y: 0, width: w, height: h }, display: 1.0, dpi, ui_scale };
-                let d = riven(&panels::sample_cycled(), screen);
-                let card = riven::card_box(w as usize, h as usize, ui_scale).unwrap();
-                assert!(d.rect.x as usize >= card.2, "{w}x{h} at {ui_scale}: {:?} over {card:?}", d.rect);
-                assert!(d.rect.y >= 0 && d.rect.y + d.rect.height <= h, "{w}x{h} at {ui_scale}: {:?}", d.rect);
+                let loading = RivenResult { loading: true, ..Default::default() };
+                for r in [panels::sample_cycled(), loading] {
+                    let d = riven(&r, screen);
+                    let card = riven::card_box(w as usize, h as usize, ui_scale).unwrap();
+                    assert!(d.rect.x as usize >= card.2, "{w}x{h} at {ui_scale}: {:?} over {card:?}", d.rect);
+                    assert!(d.rect.y >= 0 && d.rect.y + d.rect.height <= h, "{w}x{h} at {ui_scale}: {:?}", d.rect);
+                }
             }
         }
     }
@@ -527,6 +530,10 @@ mod tests {
         rewards(&msg, at(game, 1.0, 0.85), false).pixels.save_png(dir.join("message.png")).unwrap();
         riven(&panels::sample_riven(), at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven.png")).unwrap();
         riven(&panels::sample_cycled(), at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven-cycled.png")).unwrap();
+        let loading = RivenResult { loading: true, ..Default::default() };
+        riven(&loading, at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven-loading.png")).unwrap();
+        let next = RivenResult { loading: true, ..panels::sample_cycled() };
+        riven(&next, at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven-next.png")).unwrap();
         relics(&crate::recommend::sample(), at(game, 1.0, 1.0), PinnedSide::Right)
             .pixels
             .save_png(dir.join("relics.png"))
