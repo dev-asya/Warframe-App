@@ -11,8 +11,8 @@ the engine, the overlays and much of the interface; see [Credits](#credits).
 
 > [!CAUTION]
 > **Use at your own risk.** Digital Extremes does not endorse third-party tools. This app reads the
-> game's log file, takes screenshots of the game to read text from, and can read the game's memory
-> if you turn that on. Any of this may be against Warframe's Terms of Service or EULA and could in
+> game's log file and takes screenshots of the game to read text from. If you turn them on, it can
+> also read the game's memory and, on Windows, listen to the log messages the game sends out. Any of this may be against Warframe's Terms of Service or EULA and could in
 > theory get an account warned, suspended or banned. The [memory scan](#memory-scan) is the riskiest
 > part, and it is off by default.
 >
@@ -183,6 +183,7 @@ Keys: **Ctrl+K** or **/** to search, **1-9** and **0** to switch pages, **Esc** 
 |---|---|---|
 | F9 | Scan the relic reward screen | `curl -s -X POST http://127.0.0.1:8642/api/rewards/scan` |
 | F10 | Grade the riven card on screen | `curl -s -X POST http://127.0.0.1:8642/api/riven/scan` |
+| F8 | Show or hide the app's window | `curl -s -X POST http://127.0.0.1:8642/api/window/toggle` |
 | Ctrl+F9 | Show or hide the relics to take | `curl -s -X POST http://127.0.0.1:8642/api/relics/toggle` |
 | Ctrl+F7 | Show or hide the farming board over the game | `curl -s -X POST http://127.0.0.1:8642/api/pinned/toggle` |
 
@@ -193,6 +194,13 @@ press it.
 
 The riven cycling screen works the same way: the log says it opened, and the card is read until it
 is gone. If the panel is slow to come up, F10 starts it at once.
+
+On Windows, **Notice the cycling screen sooner** in Settings → Overlays shortens that wait. It is
+**off by default**. With it on, the app listens to the log messages Warframe sends out while it runs,
+instead of waiting for them to reach the log file. Nothing in the game is opened or changed, but it is
+at your own risk like the rest. Only one program gets these messages, so if AlecaFrame or WFInfo
+listens already, that one goes first.
+
 `warframe-farming-tracker trigger` and `warframe-farming-tracker riven` do the same from a terminal.
 
 On KDE Plasma the keys become global shortcuts of the app: they are listed under System Settings →
@@ -254,7 +262,10 @@ against its SHA-256) when it changes, and asks the sources themselves only when 
   [arbi.guide](https://arbi.guide) tiers
 - GitHub: the prepared game data, and once at startup whether this repository has a newer release
 - DE's public profile: mastery XP, star chart, intrinsics, standing
-- `EE.log`, reward screen OCR, your own counts, an imported inventory, or the memory scan
+- `EE.log`: logins, loading screens, the screens the overlays wait for, and the trades you make
+- On Windows, the game's live log messages, only if you [turn that on](#hotkeys)
+- Text read from screenshots, your own counts, an imported inventory or AlecaFrame export, or the
+  memory scan
 
 Nothing else is sent anywhere.
 
@@ -311,8 +322,11 @@ Known limitations:
 - What you own has to be typed in, imported or read by the memory scan; there is no public API for it.
 - The reward reader has been checked on the Fortuna and Stalker interface themes, 1080p to 4K at
   70-100% interface scale. Others may read less well.
-- The relic and riven panels open on lines in the game's log that have not been confirmed in the
-  current game. If one doesn't come up, press Ctrl+F9 or F10.
+- The relic and riven panels open on lines in the game's log, so a game update can stop them. If one
+  doesn't come up, press Ctrl+F9 or F10.
+- Trades are read from the log only with the game in English. A sale from a real log was read
+  correctly; purchases, swaps and relics have only been tried with made-up lines. Trades made while
+  the app was closed are found as long as the game has not been started again since.
 - The X11 overlays haven't been tested on a real X11 session.
 
 ## Credits
