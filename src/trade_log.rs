@@ -27,6 +27,11 @@ const AFTER_TEXT: [&str; 3] = [", title=", ", leftItem=", ", rightItem="];
 /// A dialog that never ends is given up after this many lines. A side holds five or six items.
 const MAX_LINES: usize = 60;
 
+/// An arcane's rank is drawn, one glyph for each rank it can have: gained ones first, then those
+/// still to come.
+const RANK_GAINED: char = '\u{e0a6}';
+const RANK_LEFT: char = '\u{e0f4}';
+
 /// The start of a new entry: "42.908 Script [Info]: ".
 static ENTRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+\.\d+ \w+ \[\w+\]: ").unwrap());
 static COUNT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(.+?) x ([\d,.]+)$").unwrap());
@@ -106,12 +111,14 @@ fn side(text: &str) -> (Vec<Traded>, i64) {
     let mut platinum = 0;
     // "You are offering:" and "the following:" both leave their colon.
     for line in text.trim_start_matches(':').lines() {
-        // An arcane's rank is drawn with glyphs, which say nothing here.
+        let gained = line.matches(RANK_GAINED).count() as i64;
+        let drawn = gained > 0 || line.contains(RANK_LEFT);
         let line = strip_glyphs(line);
         if line.is_empty() {
             continue;
         }
-        let item = read_item(&line);
+        let mut item = read_item(&line);
+        item.rank = item.rank.or(drawn.then_some(gained));
         if item.name.eq_ignore_ascii_case("platinum") {
             platinum += item.count;
         } else if let Some(same) = items.iter_mut().find(|i| i.name == item.name && i.rank == item.rank) {
@@ -198,7 +205,7 @@ and will receive from Buyer\u{e000} the following:\r
 
     #[test]
     fn purchases_and_swaps_read() {
-        let bought = "Weapon Visi-critacron (RIVEN RANK 8)\nLith A1 Relic [RADIANT]\nExample Arcane \u{e010}\u{e011}\nTropical Fish (L)\nOther Mod (UNRANKED)";
+        let bought = "Weapon Visi-critacron (RIVEN RANK 8)\nLith A1 Relic [RADIANT]\nExample Arcane \u{e0a6}\u{e0f4}\u{e0f4}\nNew Arcane \u{e0f4}\u{e0f4}\u{e0f4}\nTropical Fish (L)\nOther Mod (UNRANKED)";
         let t = trades(&(dialog("Platinum x 1,200", bought) + OK)).remove(0);
         assert_eq!((t.kind, t.platinum), (TradeKind::Bought, 1200));
         assert_eq!(
@@ -206,7 +213,8 @@ and will receive from Buyer\u{e000} the following:\r
             [
                 ("Weapon Visi-critacron", 1, Some(8)),
                 ("Lith A1 Relic (Radiant)", 1, None),
-                ("Example Arcane", 1, None),
+                ("Example Arcane", 1, Some(1)),
+                ("New Arcane", 1, Some(0)),
                 ("Tropical Fish (L)", 1, None),
                 ("Other Mod", 1, Some(0)),
             ]
