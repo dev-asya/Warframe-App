@@ -184,7 +184,7 @@
 
         <div class="card" id="sec-memscan"><div class="card-head"><h2>Memory scan</h2></div>
           {#if m.state === "absent"}
-            <p class="muted" style="margin:0">{m.detail || "This build of warframeproject was made without the memory scan."}</p>
+            <p class="muted" style="margin:0">{m.detail || "This build of Warframe Farming Tracker was made without the memory scan."}</p>
           {:else}
             <p class="muted" style="margin:0 0 6px">Reads the inventory the game has already downloaded (parts, relics, currencies, the foundry) straight from its memory, read-only, and keeps nothing else. It runs only when you log in and at loading screens, because that is when the game holds the whole inventory. Nothing is sent anywhere. Third-party tools are used at your own risk.</p>
             <ScanToggle />
@@ -245,7 +245,7 @@
 
         <div class="row"><button disabled={reloading} onclick={reload}>Re-download game data</button>
           {#if S.desktop}<button class="ghost" onclick={() => act("quit")}>Quit app</button>{/if}
-          <span class="faint" style="font-size:13px">warframeproject {S.version}</span></div>
+          <span class="faint" style="font-size:13px">Warframe Farming Tracker {S.version}</span></div>
       </div>
     </div>
   {/snippet}

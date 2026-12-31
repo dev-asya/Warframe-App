@@ -37,7 +37,7 @@
 
 <Modal label="A new version is out" {onclose}>
   <div class="modal-head"><div class="grow"><h2>A new version is out</h2>
-    <p class="muted">warframeproject {release.version}{date ? `, released ${date}` : ""}. You have {release.current}.</p></div>
+    <p class="muted">Warframe Farming Tracker {release.version}{date ? `, released ${date}` : ""}. You have {release.current}.</p></div>
     <button class="ghost icon" type="button" title="Close" aria-label="Close" onclick={onclose}><Icon name="x" /></button></div>
   {#if release.name}<div class="modal-title">{release.name}</div>{/if}
   {#if blocks.length}

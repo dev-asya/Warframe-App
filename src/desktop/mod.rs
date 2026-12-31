@@ -69,7 +69,7 @@ fn open_externally(uri: &str) {
 
 fn main_window(url: &str) -> gtk::Window {
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
-    window.set_title("warframeproject");
+    window.set_title("Warframe Farming Tracker");
     window.set_default_size(1320, 860);
     window.set_size_request(900, 600);
     window.set_icon_name(Some("applications-games"));
@@ -123,7 +123,7 @@ fn hide_main_window(window: &gtk::Window, tray: &RefCell<tray::Tray>) {
 /// Runs the GTK main loop until the main window closes.
 pub fn run(state: Arc<App>, url: &str, backend: Backend) -> Result<()> {
     glib::set_prgname(Some("warframeproject"));
-    glib::set_application_name("warframeproject");
+    glib::set_application_name("Warframe Farming Tracker");
     gtk::init().map_err(|e| anyhow!("GTK could not start: {e}"))?;
 
     let backend = if backend == Backend::LayerShell && !gtk_layer_shell::is_supported() {

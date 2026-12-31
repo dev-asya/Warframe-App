@@ -183,7 +183,7 @@ fn run_tray_thread(state: Arc<App>, visible: Arc<AtomicBool>, ready: std::sync::
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = hicon;
-        let tip = wide("warframeproject");
+        let tip = wide("Warframe Farming Tracker");
         let n = tip.len().min(nid.szTip.len());
         nid.szTip[..n].copy_from_slice(&tip[..n]);
 

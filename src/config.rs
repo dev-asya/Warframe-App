@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::UserError;
 
+/// The folder the app keeps its files in. This is the name it had before it became Warframe Farming
+/// Tracker: changing it would leave behind the settings and data people already have.
 pub const APP: &str = "warframeproject";
-/// How the app names itself to every server it asks: the version and where it comes from, as
-/// well-behaved tools do (the same on Linux and Windows).
-pub const USER_AGENT: &str =
-    concat!("warframeproject/", env!("CARGO_PKG_VERSION"), " (+https://github.com/Diskutabell/Warframe-App)");
+/// How the app names itself to every server it asks (the same on Linux and Windows).
+pub const USER_AGENT: &str = concat!("warframe-farming-tracker/", env!("CARGO_PKG_VERSION"));
 
 pub struct Dirs {
     pub config: PathBuf,

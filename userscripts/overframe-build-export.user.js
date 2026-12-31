@@ -12,7 +12,7 @@
 
 // Reads only the page that is open, and only when the button is pressed. It asks Overframe for
 // nothing and sends nothing anywhere: the list goes to the clipboard, for the Builds page of
-// Warframe-App (or any text editor).
+// Warframe Farming Tracker (or any text editor).
 
 (function () {
   "use strict";
