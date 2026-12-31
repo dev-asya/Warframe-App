@@ -725,3 +725,14 @@ pub fn sample_cycled() -> RivenResult {
     r.kuva = Some(45_200);
     r
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_listings_line_wraps_instead_of_being_cut_off() {
+        let end = |w: f32| prices(&mut Canvas::measure(), &sample_riven(), 0.0, 0.0, w, 1.0);
+        assert!(end(150.0) > end(2000.0), "a narrow panel needs more lines for the same text");
+    }
+}
