@@ -97,7 +97,7 @@ pub fn read_rewards(frame: &Rgb, names: &Names) -> Result<(Vec<RewardMatch>, Str
 ///
 /// The last value says whether it was the card in the middle.
 pub fn read_riven(frame: &Rgb, weapons: &[String], scales: &[f64]) -> Result<(riven::RivenRead, String, bool)> {
-    if let Some((read, text)) = read_riven_card(frame, weapons, scales)? {
+    if let Some((read, text, _)) = read_riven_card(frame, weapons, scales)? {
         return Ok((read, text, true));
     }
     let text = tesseract::text(&image::riven_frame(frame), 6)?;
@@ -114,8 +114,13 @@ pub fn riven_card_crops(frame: &Rgb, scales: &[f64]) -> Vec<Rgb> {
         .collect()
 }
 
-/// The riven card in the middle of the screen, if a weapon and a stat can be read there.
-pub fn read_riven_card(frame: &Rgb, weapons: &[String], scales: &[f64]) -> Result<Option<(riven::RivenRead, String)>> {
+/// The riven card in the middle of the screen, if a weapon and a stat can be read there. The last
+/// value says whether two readings of it, from differently prepared images, agree.
+pub fn read_riven_card(
+    frame: &Rgb,
+    weapons: &[String],
+    scales: &[f64],
+) -> Result<Option<(riven::RivenRead, String, bool)>> {
     if which("tesseract").is_none() {
         bail!("tesseract is not installed, so the riven card cannot be read.");
     }
@@ -127,12 +132,16 @@ pub fn read_riven_card(frame: &Rgb, weapons: &[String], scales: &[f64]) -> Resul
         let jobs: Vec<_> = crops.iter().map(|v| s.spawn(move || tesseract::text(v, 6))).collect();
         jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| bail!("tesseract thread panicked"))).collect()
     });
-    let mut best: Option<(riven::RivenRead, String)> = None;
+    let mut best: Option<(riven::RivenRead, String, bool)> = None;
     for text in reads.into_iter().flatten() {
         let read = riven::parse(&text, weapons);
-        if read.weapon.is_some() && !read.stats.is_empty() && best.as_ref().is_none_or(|(b, _)| riven::fuller(&read, b))
-        {
-            best = Some((read, text));
+        if read.weapon.is_none() || read.stats.is_empty() {
+            continue;
+        }
+        match &mut best {
+            Some((b, _, agree)) if *b == read => *agree = true,
+            Some((b, ..)) if !riven::fuller(&read, b) => {}
+            _ => best = Some((read, text, false)),
         }
     }
     Ok(best)

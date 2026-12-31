@@ -601,7 +601,7 @@ impl Market {
     }
 
     /// The site's slug for a weapon's rivens, by the weapon's uniqueName, else its name.
-    async fn riven_weapon_slug(&self, uid: &str, name: &str) -> Option<String> {
+    pub async fn riven_weapon_slug(&self, uid: &str, name: &str) -> Option<String> {
         let find_in = |weapons: &[Value]| {
             let by = |f: &dyn Fn(&Value) -> bool| weapons.iter().find(|w| f(w)).and_then(|w| w["slug"].as_str());
             let named =

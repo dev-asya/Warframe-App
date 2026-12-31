@@ -70,6 +70,7 @@ tauri-winrt-notification = "0.8"
 # Only for the `bundled-tesseract` feature: the OCR program packed into the exe.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
 windows-sys = { version = "0.61", features = [
+    "Wdk_Foundation",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_System_Console",

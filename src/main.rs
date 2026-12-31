@@ -58,6 +58,9 @@ mod compositor;
 #[cfg(windows)]
 #[path = "windows/compositor.rs"]
 mod compositor;
+#[cfg(windows)]
+#[path = "windows/debug_output.rs"]
+mod debug_output;
 #[cfg(unix)]
 mod desktop;
 #[cfg(windows)]

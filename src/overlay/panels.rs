@@ -15,6 +15,8 @@ const NOTHING_READ: &str = "No reward names recognized.";
 // black and leaves the colours that mean something their contrast, and the best pick in gold, the
 // one colour that means "this one". Panels have no outline: the best one's gold edge is the only one.
 const PANEL: Colour = Colour(19, 26, 45, 0.95);
+/// The riven panel is read closely, over a bright and moving scene: darker, and hardly see-through.
+const PANEL_RIVEN: Colour = Colour(11, 15, 28, 0.98);
 const PANEL_BEST: Colour = Colour(42, 38, 40, 0.97);
 const RULE: Colour = Colour(169, 179, 204, 0.16);
 const CHIP: Colour = Colour::hex(0x303d60);
@@ -245,18 +247,18 @@ pub fn riven(r: &RivenResult, width: u32, max_height: u32, u: f32) -> Pixmap {
 /// Draws the panel `w` wide (the background only when its `height` is known); its height.
 fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, height: Option<f32>, u: f32) -> f32 {
     if let Some(h) = height {
-        c.fill(0.0, 0.0, w, h, CORNER * u, PANEL);
+        c.fill(0.0, 0.0, w, h, CORNER * u, PANEL_RIVEN);
     }
-    let pad = 13.0 * u;
+    let pad = 14.0 * u;
     let x = 1.0 + pad;
     let iw = w - 2.0 - 2.0 * pad;
-    let gap = 6.0 * u;
+    let gap = 7.0 * u;
     let mut y = 1.0 + pad;
 
     // The weapon's picture and name, what was read, and the overall grade.
-    let weapon = Style::new(Face::Display, 21.0 * u, WEAPON);
-    let sub = Style::new(Face::Text, 13.0 * u, RIVEN);
-    let badge = Style::new(Face::Display, 20.0 * u, DARK);
+    let weapon = Style::new(Face::Display, 25.0 * u, WEAPON);
+    let sub = Style::new(Face::Label, 15.5 * u, RIVEN);
+    let badge = Style::new(Face::Display, 25.0 * u, DARK);
     let pic_w = pic.map_or(0.0, |p| p.width() as f32 + 8.0 * u);
     let badge_w = r.overall.map_or(0.0, |g| badge.width(g) + 14.0 * u);
     let h = (weapon.line() + sub.line()).max(pic.map_or(0.0, |p| p.height() as f32)).max(badge.line());
@@ -274,7 +276,7 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
     }
     y += h;
 
-    let warn = Style::new(Face::Text, 13.0 * u, ERROR);
+    let warn = Style::new(Face::Label, 15.5 * u, ERROR);
     let wrapped = |c: &mut Canvas, y: &mut f32, text: &str| {
         *y += gap;
         for line in warn.wrap(text, iw) {
@@ -335,10 +337,10 @@ fn rule(c: &mut Canvas, x: f32, y: f32, w: f32, u: f32) -> f32 {
 /// a bar showing where in the roll window (90-110% of the average) it landed. Where it ends.
 fn stat_row(c: &mut Canvas, g: &Graded, x: f32, y: f32, w: f32, u: f32) -> f32 {
     let mut y = rule(c, x, y, w, u);
-    let grade = Style::new(Face::Display, 17.0 * u, grade_colour(g.grade));
-    let value = Style::new(Face::TextBold, 15.0 * u, STAT);
-    let name = Style::new(Face::Text, 15.0 * u, STAT);
-    let dev = Style::new(Face::Label, 13.0 * u, MUTED);
+    let grade = Style::new(Face::Display, 21.0 * u, grade_colour(g.grade));
+    let value = Style::new(Face::TextBold, 17.5 * u, STAT);
+    let name = Style::new(Face::Label, 17.5 * u, STAT);
+    let dev = Style::new(Face::Label, 15.5 * u, NAME);
     let h = grade.line().max(value.line()).max(dev.line());
     c.text(grade, x, baseline(grade, y, h), g.grade);
     let grade_w = grade.width("00") + 8.0 * u;
@@ -358,7 +360,7 @@ fn stat_row(c: &mut Canvas, g: &Graded, x: f32, y: f32, w: f32, u: f32) -> f32 {
     y += h + 3.0 * u;
 
     // The roll window as a track; better rolls sit right. deviation runs from -10 to +10.
-    let bar = (5.0 * u).max(3.0);
+    let bar = (6.0 * u).max(3.0);
     let at = ((g.deviation + 10.0) / 20.0).clamp(0.0, 1.0) as f32;
     c.fill(x, y, w, bar, bar / 2.0, CHIP);
     c.fill(x, y, w * at, bar, bar / 2.0, grade_colour(g.grade));
@@ -368,46 +370,52 @@ fn stat_row(c: &mut Canvas, g: &Graded, x: f32, y: f32, w: f32, u: f32) -> f32 {
 }
 
 /// What such rivens fetch: listings with the same positives on warframe.market (looked up after
-/// the grades are shown) and the weapon's recent trades. Where it ends.
+/// the grades are shown), each price over its name, and the weapon's recent trades. Where it ends.
 fn prices(c: &mut Canvas, r: &RivenResult, x: f32, y: f32, w: f32, u: f32) -> f32 {
     let mut y = rule(c, x, y, w, u);
-    let sub = Style::new(Face::Text, 13.0 * u, MUTED);
-    let price = Style::new(Face::Display, 16.0 * u, PLAT);
-    let icon_px = (17.0 * u).round() as u32;
-    let h = price.line().max(sub.line()).max(icon_px as f32);
-    let mut px = x;
-    if let Some(icon) = canvas::icon("platinum", icon_px) {
-        c.picture(&icon, px, y + (h - icon.height() as f32) / 2.0);
-        px += icon.width() as f32 + 5.0 * u;
-    }
-    let text = match (&r.market, &r.market_error) {
-        (Some(m), _) if m.count > 0 => {
-            px = c.text(price, px, baseline(price, y, h), &m.lowest.unwrap_or(0).to_string()) + 5.0 * u;
-            match (m.median, m.lowest_online) {
-                (Some(med), Some(on)) => format!("lowest, {med} median, {on} in game, {} listed", m.count),
-                (Some(med), None) => format!("lowest, {med} median, {} listed", m.count),
-                _ => format!("lowest, {} listed", m.count),
-            }
+    let sub = Style::new(Face::Label, 15.5 * u, NAME);
+    let line = |c: &mut Canvas, y: &mut f32, text: &str| {
+        for l in sub.wrap(text, w) {
+            c.text(sub, x, *y + sub.ascent(), &l);
+            *y += sub.line();
         }
-        (Some(_), _) => "No listings with these positives".into(),
-        (None, Some(_)) => "warframe.market did not answer".into(),
+        *y += 3.0 * u;
+    };
+    match (&r.market, &r.market_error) {
+        (Some(m), _) if m.count > 0 => {
+            let figures: Vec<(&str, i64)> =
+                [("lowest", m.lowest), ("in game now", m.lowest_online), ("median", m.median)]
+                    .into_iter()
+                    .filter_map(|(name, price)| Some((name, price?)))
+                    .collect();
+            let price = Style::new(Face::Display, 25.0 * u, PLAT);
+            let icon = canvas::icon("platinum", (19.0 * u).round() as u32);
+            let icon_w = icon.as_ref().map_or(0.0, |i| i.width() as f32 + 5.0 * u);
+            let column = w / figures.len().max(1) as f32;
+            for (k, (name, n)) in figures.iter().enumerate() {
+                let cx = x + k as f32 * column;
+                if let Some(icon) = &icon {
+                    c.picture(icon, cx, y + (price.line() - icon.height() as f32) / 2.0);
+                }
+                let text = price.fit(&crate::tasks::grouped(*n), column - icon_w);
+                c.text(price, cx + icon_w, y + price.ascent(), &text);
+                c.text(sub, cx, y + price.line() + sub.ascent(), &sub.fit(name, column));
+            }
+            y += price.line() + sub.line() + 5.0 * u;
+            line(c, &mut y, &format!("{} listed with these positives", crate::tasks::grouped(m.count as i64)));
+        }
+        (Some(_), _) => line(c, &mut y, "No listings with these positives"),
+        (None, Some(_)) => line(c, &mut y, "warframe.market did not answer"),
         // Listings are looked up by the weapon and its positive stats (ScanService::
         // find_riven_listings); without them nothing is asked.
         (None, None)
             if r.weapon.is_none()
                 || !r.stats.iter().any(|g| !g.negative && crate::rivens::market_slug(g.stat).is_some()) =>
         {
-            "No positive stats to look listings up by".into()
+            line(c, &mut y, "No positive stats to look listings up by");
         }
-        (None, None) => "Looking up listings…".into(),
-    };
-    c.text(sub, px, baseline(sub, y, h), &sub.fit(&text, x + w - px));
-    y += h + 3.0 * u;
-    let line = |c: &mut Canvas, y: &mut f32, text: &str| {
-        c.text(sub, x, *y + sub.ascent(), &sub.fit(text, w));
-        *y += sub.line() + 3.0 * u;
-    };
-    line(c, &mut y, "warframe.market, same weapon and positives");
+        (None, None) => line(c, &mut y, "Looking up listings…"),
+    }
     let median = |p: Option<&crate::rivens::RivenPrices>| p.and_then(|p| p.median.as_ref()?.as_f64());
     let traded = r.traded.as_ref();
     let sold =
@@ -427,12 +435,12 @@ fn prices(c: &mut Canvas, r: &RivenResult, x: f32, y: f32, w: f32, u: f32) -> f3
 /// listed for. Where it ends.
 fn before(c: &mut Canvas, b: &RivenBefore, x: f32, y: f32, w: f32, u: f32) -> f32 {
     let mut y = rule(c, x, y, w, u);
-    let title = Style::new(Face::Label, 14.5 * u, NAME);
-    let text = Style::new(Face::Text, 13.0 * u, MUTED);
-    let bold = Style::new(Face::TextBold, 13.0 * u, NAME);
+    let title = Style::new(Face::Label, 17.0 * u, STAT);
+    let text = Style::new(Face::Label, 15.5 * u, NAME);
+    let bold = Style::new(Face::TextBold, 15.5 * u, NAME);
     let mut room = w;
     if let Some(grade) = b.overall {
-        let badge = Style::new(Face::Display, 14.0 * u, DARK);
+        let badge = Style::new(Face::Display, 17.0 * u, DARK);
         let badge_w = badge.width(grade) + 10.0 * u;
         c.fill(x + w - badge_w, y, badge_w, badge.line(), TAG_CORNER * u, grade_colour(grade));
         c.text(badge, x + w - badge_w + 5.0 * u, y + badge.ascent(), grade);
@@ -441,7 +449,7 @@ fn before(c: &mut Canvas, b: &RivenBefore, x: f32, y: f32, w: f32, u: f32) -> f3
     c.text(title, x, y + title.ascent(), &title.fit("The roll before", room));
     y += title.line() + 2.0 * u;
     for g in &b.stats {
-        let grade = Style::new(Face::Display, 13.0 * u, grade_colour(g.grade));
+        let grade = Style::new(Face::Display, 15.5 * u, grade_colour(g.grade));
         let at = y + text.ascent();
         c.text(grade, x, at, g.grade);
         let sx = x + grade.width("00") + 8.0 * u;
@@ -465,14 +473,18 @@ fn before(c: &mut Canvas, b: &RivenBefore, x: f32, y: f32, w: f32, u: f32) -> f3
 fn cycling(c: &mut Canvas, r: &RivenResult, x: f32, y: f32, w: f32, u: f32) -> f32 {
     let Some(cycles) = r.cycles else { return y };
     let mut y = rule(c, x, y + 6.0 * u, w, u);
-    let text = Style::new(Face::Text, 13.0 * u, MUTED);
+    let text = Style::new(Face::Label, 15.5 * u, NAME);
     let n = crate::tasks::grouped;
     let cost = crate::rivens::cycle_cost(cycles);
-    let mut lines = vec![format!("Next cycle: {} Kuva, {} with a locked trait", n(cost), n(2 * cost))];
-    let times = if cycles == 1 { "once".into() } else { format!("{} times", n(cycles)) };
+    let mut lines = vec![format!("Next cycle: {} Kuva, or {} with a lock", n(cost), n(2 * cost))];
+    let times = match cycles {
+        0 => "Not cycled yet".into(),
+        1 => "Cycled once".into(),
+        k => format!("Cycled {} times", n(k)),
+    };
     lines.push(match r.kuva {
-        Some(k) => format!("Cycled {times}, {} Kuva left at last scan", n(k)),
-        None => format!("Cycled {times}"),
+        Some(k) => format!("{times}. {} Kuva at last scan", n(k)),
+        None => times,
     });
     for l in lines {
         for l in text.wrap(&l, w) {

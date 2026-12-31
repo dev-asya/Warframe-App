@@ -307,8 +307,12 @@ impl App {
             LogEvent::Duviri(offers) => self.accounts.on_duviri(offers),
             LogEvent::RewardScreen => self.scans.on_reward_screen(),
             LogEvent::RewardScreenClosed => self.scans.on_reward_screen_closed(),
-            LogEvent::RivenScreen => self.scans.on_riven_screen(),
-            LogEvent::RivenScreenLeft => self.scans.on_riven_screen_left(),
+            // Told of already when it was written: the file says it again, seconds late.
+            #[cfg(windows)]
+            LogEvent::RivenScreen { live: false } | LogEvent::RivenScreenLeft { live: false }
+                if crate::debug_output::listening() => {}
+            LogEvent::RivenScreen { .. } => self.scans.on_riven_screen(),
+            LogEvent::RivenScreenLeft { .. } => self.scans.on_riven_screen_left(),
             LogEvent::RelicScreen => self.relic_screen.on_opened(),
             LogEvent::RelicScreenLeft => self.relic_screen.on_left(),
             LogEvent::Loading => self.memscan.schedule(Duration::from_secs(3), true),

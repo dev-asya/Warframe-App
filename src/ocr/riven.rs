@@ -188,7 +188,7 @@ const CARD_TEXT_BOTTOM: f64 = 285.0;
 /// The grade panel beside such a card, in the same units: its width, how far above the middle
 /// its top sits (level with the top of the card's picture), and its gap to the card. Its height
 /// is what it shows.
-pub const PANEL_W: f64 = 330.0;
+pub const PANEL_W: f64 = 380.0;
 pub const PANEL_TOP: f64 = 95.0;
 pub const PANEL_GAP: f64 = 12.0;
 

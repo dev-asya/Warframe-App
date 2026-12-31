@@ -67,6 +67,18 @@ impl LogService {
 
     /// Follows the log until `stop`; its events go to `events` in the order they were written.
     pub fn start(self: &Arc<Self>, events: mpsc::UnboundedSender<LogEvent>, stop: CancellationToken) {
+        #[cfg(windows)]
+        {
+            let live = events.clone();
+            crate::debug_output::start(
+                move |text| {
+                    if let Some(ev) = eelog::live_riven_event(text) {
+                        let _ = live.send(ev);
+                    }
+                },
+                stop.clone(),
+            );
+        }
         let me = Arc::clone(self);
         let status = LogWatcher::spawn(
             Box::new(move || me.path()),
