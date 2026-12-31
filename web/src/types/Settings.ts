@@ -24,6 +24,10 @@ hotkey_pinned: string,
  */
 minimize_to_tray: boolean, riven_overlay_enabled: boolean, riven_overlay_seconds: number, 
 /**
+ * On the riven cycling screen, grade the card by itself and compare every new roll.
+ */
+riven_overlay_auto: boolean, 
+/**
  * Last resort; read-only, off by default. When on, the inventory is read automatically at
  * a login and at loading screens (see `services::memscan`).
  */

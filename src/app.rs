@@ -303,6 +303,8 @@ impl App {
             LogEvent::Duviri(offers) => self.accounts.on_duviri(offers),
             LogEvent::RewardScreen => self.scans.on_reward_screen(),
             LogEvent::RewardScreenClosed => self.scans.on_reward_screen_closed(),
+            LogEvent::RivenScreen => self.scans.on_riven_screen(),
+            LogEvent::RivenScreenLeft => self.scans.on_riven_screen_left(),
             LogEvent::Loading => self.memscan.schedule(Duration::from_secs(3), true),
             LogEvent::Active => {}
         }

@@ -35,9 +35,11 @@ Linux it runs natively next to the game (no Wine needed for the app itself).
   above it, in Settings) shows its platinum and ducat value, how many you own, whether you still
   need it, and which pick is worth the most. Clicks go through to the game, and the panels leave
   with the screen.
-- **Riven grades:** press a key with a riven card on screen (cycling it, or its own screen) and a
-  panel beside the card grades every stat, shows where each roll landed, and what rivens with the
-  same positives are listed for on warframe.market. The last riven read is also on the Rivens page, with the
+- **Riven grades:** on the riven cycling screen a panel comes up beside the card. It grades every
+  stat, shows where each roll landed and what rivens with the same positives are listed for on
+  warframe.market, and sets each new roll against the one before it. With an inventory it also says
+  what the next cycle costs and how much Kuva you had. For a riven card on another screen, press
+  F10. The last riven read is also on the Rivens page, with the
   rivens you own (from the inventory), a form to check any other, and what each weapon's sell for.
 - **Builds:** paste a copied Overframe build page, or pick mods and arcanes by name, to see what
   you still need, where it comes from, and put it on the Farming page.
@@ -176,6 +178,9 @@ The reward screen is also read automatically. The game's log says when one opens
 then watches the screen until the cards turn over: the log itself reaches the disk in batches,
 often seconds late. The prices go as soon as the cards leave the screen. F9 scans whenever you
 press it.
+
+The riven cycling screen works the same way: the log says it opened, and the card is read until it
+is gone. If the panel is slow to come up, F10 starts it at once.
 `warframeproject trigger` and `warframeproject riven` do the same from a terminal.
 
 On KDE Plasma the keys become global shortcuts of the app: they are listed under System Settings →

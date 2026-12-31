@@ -21,10 +21,13 @@ pub enum UiEvent {
     },
     HideRewards,
     /// A riven read; `fresh` is false when only its market listings arrived.
+    /// With `stay` it is up until `HideRiven`.
     Riven {
         result: Arc<RivenResult>,
         fresh: bool,
+        stay: bool,
     },
+    HideRiven,
     TestOverlay,
     /// The farming board over the game: put up or brought up to date, or (`None`) taken down.
     Pinned(Option<Arc<crate::pinned::PinnedList>>),

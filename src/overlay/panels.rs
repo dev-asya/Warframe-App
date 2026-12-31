@@ -6,7 +6,7 @@ use tiny_skia::Pixmap;
 use super::canvas::{self, Canvas, Colour, Face, Style};
 use crate::pinned::PinnedList;
 use crate::rivens::Graded;
-use crate::services::scans::{RewardItem, RewardResult, RivenResult};
+use crate::services::scans::{RewardItem, RewardResult, RivenBefore, RivenResult};
 
 const NOTHING_READ: &str = "No reward names recognized.";
 // The window's palette (web/src/app.css): panels like its cards, a dark blue that is softer than
@@ -289,13 +289,21 @@ fn riven_into(c: &mut Canvas, r: &RivenResult, pic: Option<&Pixmap>, w: f32, hei
         y = stat_row(c, g, x, y, iw, u);
     }
     if r.stats.iter().any(|g| g.out_of_range) {
-        wrapped(c, &mut y, "Some values are outside the ±10% a roll can land in: a stat was misread.");
+        wrapped(
+            c,
+            &mut y,
+            "Some values are outside the ±10% a roll can land in: a stat was misread, or the riven is not at full rank.",
+        );
     }
     if r.stats.iter().any(|g| g.sign_conflict) {
         wrapped(c, &mut y, "A stat shows a sign it cannot roll with: the sign was misread.");
     }
     y += gap;
     y = prices(c, r, x, y, iw, u);
+    if let Some(b) = &r.before {
+        y = before(c, b, x, y + gap, iw, u);
+    }
+    y = cycling(c, r, x, y, iw, u);
     y + pad + 1.0
 }
 
@@ -413,6 +421,67 @@ fn prices(c: &mut Canvas, r: &RivenResult, x: f32, y: f32, w: f32, u: f32) -> f3
     y - 3.0 * u
 }
 
+/// The roll this one replaces: its grade, its stats on a line each, and what such rivens are
+/// listed for. Where it ends.
+fn before(c: &mut Canvas, b: &RivenBefore, x: f32, y: f32, w: f32, u: f32) -> f32 {
+    let mut y = rule(c, x, y, w, u);
+    let title = Style::new(Face::Label, 14.5 * u, NAME);
+    let text = Style::new(Face::Text, 13.0 * u, MUTED);
+    let bold = Style::new(Face::TextBold, 13.0 * u, NAME);
+    let mut room = w;
+    if let Some(grade) = b.overall {
+        let badge = Style::new(Face::Display, 14.0 * u, DARK);
+        let badge_w = badge.width(grade) + 10.0 * u;
+        c.fill(x + w - badge_w, y, badge_w, badge.line(), TAG_CORNER * u, grade_colour(grade));
+        c.text(badge, x + w - badge_w + 5.0 * u, y + badge.ascent(), grade);
+        room -= badge_w + 8.0 * u;
+    }
+    c.text(title, x, y + title.ascent(), &title.fit("The roll before", room));
+    y += title.line() + 2.0 * u;
+    for g in &b.stats {
+        let grade = Style::new(Face::Display, 13.0 * u, grade_colour(g.grade));
+        let at = y + text.ascent();
+        c.text(grade, x, at, g.grade);
+        let sx = x + grade.width("00") + 8.0 * u;
+        let after = c.text(bold, sx, at, &format!("{} ", g.printed));
+        c.text(text, after, at, &text.fit(g.stat, x + w - after));
+        y += text.line() + 1.0 * u;
+    }
+    let listed = match &b.market {
+        Some(m) if m.count > 0 => match m.median {
+            Some(med) => format!("Listed from {} platinum, {med} median, {} listed", m.lowest.unwrap_or(0), m.count),
+            None => format!("Listed from {} platinum, {} listed", m.lowest.unwrap_or(0), m.count),
+        },
+        Some(_) => "No listings with its positives".into(),
+        None => return y,
+    };
+    c.text(text, x, y + text.ascent(), &text.fit(&listed, w));
+    y + text.line()
+}
+
+/// What another cycle costs, as far as the inventory tells. Where it ends.
+fn cycling(c: &mut Canvas, r: &RivenResult, x: f32, y: f32, w: f32, u: f32) -> f32 {
+    let Some(cycles) = r.cycles else { return y };
+    let mut y = rule(c, x, y + 6.0 * u, w, u);
+    let text = Style::new(Face::Text, 13.0 * u, MUTED);
+    let n = crate::tasks::grouped;
+    let cost = crate::rivens::cycle_cost(cycles);
+    let mut lines = vec![format!("Next cycle: {} Kuva, {} with a locked trait", n(cost), n(2 * cost))];
+    let times = if cycles == 1 { "once".into() } else { format!("{} times", n(cycles)) };
+    lines.push(match r.kuva {
+        Some(k) => format!("Cycled {times}, {} Kuva left at last scan", n(k)),
+        None => format!("Cycled {times}"),
+    });
+    for l in lines {
+        for l in text.wrap(&l, w) {
+            c.text(text, x, y + text.ascent(), &l);
+            y += text.line();
+        }
+        y += 2.0 * u;
+    }
+    y - 2.0 * u
+}
+
 // ---------------------------------------------------------------- the farming board
 
 /// The farming board, `width` pixels wide and as tall as what it shows, cut at `max_height`.
@@ -516,4 +585,32 @@ pub fn sample_riven() -> RivenResult {
         }),
         ..Default::default()
     }
+}
+
+/// The same riven on the cycling screen, with the roll before it.
+#[cfg(test)]
+pub fn sample_cycled() -> RivenResult {
+    let mut r = sample_riven();
+    r.stats[3].out_of_range = false;
+    let mut old = sample_riven();
+    old.overall = Some("C");
+    let mut stat = |i: usize, stat, printed: &str, deviation, grade| {
+        let g = &mut old.stats[i];
+        (g.stat, g.printed, g.deviation, g.grade) = (stat, printed.into(), deviation, grade);
+    };
+    stat(0, "Impact Damage", "+128.4%", -4.6, "B-");
+    stat(1, "Ammo Maximum", "+93.7%", -7.4, "C");
+    stat(2, "Punch Through", "+2.9m", -4.4, "B-");
+    stat(3, "Fire Rate / Attack Speed", "\u{2212}78.1%", 3.6, "A-");
+    old.market = Some(crate::market::RivenListings {
+        count: 31,
+        lowest: Some(25),
+        median: Some(60),
+        lowest_online: None,
+        url: String::new(),
+    });
+    r.before = Some(RivenBefore::of(&old));
+    r.cycles = Some(12);
+    r.kuva = Some(45_200);
+    r
 }

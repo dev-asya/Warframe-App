@@ -164,6 +164,8 @@ pub struct Settings {
     pub minimize_to_tray: bool,
     pub riven_overlay_enabled: bool,
     pub riven_overlay_seconds: u32,
+    /// On the riven cycling screen, grade the card by itself and compare every new roll.
+    pub riven_overlay_auto: bool,
     /// Last resort; read-only, off by default. When on, the inventory is read automatically at
     /// a login and at loading screens (see `services::memscan`).
     pub memory_scan_enabled: bool,
@@ -206,6 +208,7 @@ impl Default for Settings {
             minimize_to_tray: false,
             riven_overlay_enabled: true,
             riven_overlay_seconds: 20,
+            riven_overlay_auto: true,
             memory_scan_enabled: false,
             ocr_enabled: true,
             screenshot_tool: ScreenshotTool::Auto,

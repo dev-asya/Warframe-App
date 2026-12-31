@@ -148,17 +148,24 @@ impl<P: Presenter> Overlays<P> {
     }
 
     /// The grades beside the riven card. `fresh` is false when only the market listings
-    /// arrived, which must not bring back a panel that has timed out.
-    pub fn show_riven(&self, r: &RivenResult, fresh: bool) {
+    /// arrived, which must not bring back a panel that has timed out. With `stay` the panel has no
+    /// time of its own: it goes with its card (`hide_riven`).
+    pub fn show_riven(&self, r: &RivenResult, fresh: bool, stay: bool) {
         if !fresh && !self.riven.visible() {
             return;
         }
         let drawn = riven(r, (self.screen)(self.ui_scale()));
         if fresh {
-            self.riven.show(&drawn, self.state.settings().riven_overlay_seconds.max(5));
+            let secs = if stay { STAY } else { self.state.settings().riven_overlay_seconds.max(5) };
+            self.riven.show(&drawn, secs);
         } else {
             self.riven.update(&drawn);
         }
+    }
+
+    /// The riven card has left the screen.
+    pub fn hide_riven(&self) {
+        self.riven.hide();
     }
 
     /// The reward screen has closed: its prices are of no use any more.
@@ -392,6 +399,21 @@ mod tests {
     }
 
     #[test]
+    fn a_compared_riven_stays_beside_its_card_and_inside_the_game() {
+        // The watch on the cycling screen reads the card with the panel up: it must never cover it.
+        for (w, h, dpi) in [(1920, 1080, 1.0), (1920, 1080, 2.0), (2560, 1440, 1.0), (1280, 720, 1.0), (1024, 768, 1.0)]
+        {
+            for ui_scale in [0.5, 0.85, 1.0, 1.25] {
+                let screen = Screen { game: Rect { x: 0, y: 0, width: w, height: h }, display: 1.0, dpi, ui_scale };
+                let d = riven(&panels::sample_cycled(), screen);
+                let card = riven::card_box(w as usize, h as usize, ui_scale).unwrap();
+                assert!(d.rect.x as usize >= card.2, "{w}x{h} at {ui_scale}: {:?} over {card:?}", d.rect);
+                assert!(d.rect.y >= 0 && d.rect.y + d.rect.height <= h, "{w}x{h} at {ui_scale}: {:?}", d.rect);
+            }
+        }
+    }
+
+    #[test]
     fn the_farming_board_sits_at_its_edge_clear_of_the_cards() {
         for (w, h) in [(1920, 1080), (2560, 1440), (3440, 1440)] {
             let game = Rect { x: 100, y: 50, width: w, height: h };
@@ -428,6 +450,7 @@ mod tests {
         };
         rewards(&msg, at(game, 1.0, 0.85), false).pixels.save_png(dir.join("message.png")).unwrap();
         riven(&panels::sample_riven(), at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven.png")).unwrap();
+        riven(&panels::sample_cycled(), at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven-cycled.png")).unwrap();
         pinned(&crate::pinned::sample(), at(game, 1.0, 0.85), PinnedSide::Right)
             .pixels
             .save_png(dir.join("pinned.png"))

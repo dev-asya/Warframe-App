@@ -655,6 +655,32 @@ pub fn infer_counts(item: &Item, stats: &[(&str, f64, bool)]) -> (u8, u8, u8) {
     }
 }
 
+/// Kuva for the next cycle of a riven cycled `done` times; a locked trait doubles it (guides of
+/// 2026 agree on both; the price stops rising at the tenth cycle).
+pub fn cycle_cost(done: i64) -> i64 {
+    const COSTS: [i64; 10] = [900, 1000, 1200, 1400, 1700, 2000, 2350, 2750, 3150, 3500];
+    COSTS[usize::try_from(done).unwrap_or(0).min(COSTS.len() - 1)]
+}
+
+/// Whether two readings are of the same roll. A stat line can be lost and a digit misread, but
+/// two rolls of one weapon never share all their stats with their values: a locked trait keeps
+/// one, and the others change.
+pub fn same_roll(a: &[Graded], b: &[Graded]) -> bool {
+    let (few, many) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let mut off = 0;
+    for f in few {
+        let Some(m) = many.iter().find(|m| m.stat == f.stat && m.negative == f.negative) else { return false };
+        // By size: a reading keeps the card's sign, a roll from the inventory has none.
+        off += usize::from((m.value.abs() - f.value.abs()).abs() > 0.15);
+    }
+    !few.is_empty() && (off == 0 || (off == 1 && few.len() >= 3))
+}
+
+/// How often the held riven with these stats was cycled, when the inventory was read.
+pub fn cycles_of(catalog: &Catalog, inv: Option<&Inventory>, weapon: &str, stats: &[Graded]) -> Option<i64> {
+    owned(catalog, inv).rows.iter().find(|o| o.weapon == weapon && same_roll(&o.stats, stats)).map(|o| o.rerolls)
+}
+
 // ------------------------------------------------------------------ traded prices
 
 const RIVEN_API: &str = "https://api.warframestat.us/{platform}/rivens";
@@ -868,6 +894,33 @@ pub fn rows(catalog: &Catalog, prices: &serde_json::Map<String, Value>) -> Vec<R
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_misread_is_the_same_roll_and_a_locked_trait_is_not() {
+        let g = |stat, value: f64| Graded {
+            stat,
+            value,
+            centre: 0.0,
+            deviation: 0.0,
+            grade: "B",
+            negative: false,
+            inverted: false,
+            printed: String::new(),
+            out_of_range: false,
+            sign_conflict: false,
+        };
+        let roll = [g("Damage", 220.3), g("Multishot", 101.6), g("Zoom", 50.0)];
+        assert!(same_roll(&roll, &roll[..2]), "a lost line");
+        assert!(same_roll(&roll, &[g("Damage", 220.3), g("Multishot", 107.6), g("Zoom", 50.0)]), "a misread digit");
+        assert!(!same_roll(&roll, &[g("Damage", 220.3), g("Status Duration", 110.4), g("Ammo Maximum", 37.1)]));
+        assert!(!same_roll(&roll, &[g("Damage", 220.3), g("Multishot", 95.0), g("Zoom", 61.0)]));
+        assert!(!same_roll(&roll, &[]));
+    }
+
+    #[test]
+    fn cycling_gets_dearer_up_to_the_tenth() {
+        assert_eq!([0, 1, 4, 9, 40].map(cycle_cost), [900, 1000, 1700, 3500, 3500]);
+    }
+
     fn weapon(class: &str, dispo: f64) -> Item {
         Item { riven_class: class.into(), disposition: Some(dispo), ..Item::default() }
     }
@@ -923,6 +976,17 @@ mod tests {
         // The smallest negative is the best, and worse recoil is printed as an increase.
         assert_eq!((r.stats[3].grade, r.stats[3].printed.as_str()), ("A+", "+60.8%"));
         assert!(r.stats.iter().all(|g| !g.out_of_range && !g.sign_conflict));
+
+        // The same riven, read off its card at one decimal, is found again with its cycles.
+        inv.rivens.as_mut().unwrap()[0].rerolls = 7;
+        let it = &cat.items["/Torid"];
+        let read = |multishot| {
+            [("Damage", 170.2, false), ("Multishot", multishot, false), ("Recoil", 60.8, true)]
+                .map(|(s, v, n)| grade_roll(it, s, v, 3, 1, n).unwrap())
+        };
+        assert_eq!(cycles_of(&cat, Some(&inv), "Torid", &read(84.4)), Some(7));
+        assert_eq!(cycles_of(&cat, Some(&inv), "Tigris", &read(84.4)), None);
+        assert_eq!(cycles_of(&cat, None, "Torid", &read(84.4)), None);
     }
 
     #[test]

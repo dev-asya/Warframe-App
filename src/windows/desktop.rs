@@ -262,7 +262,8 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
                 UiEvent::TrayEnabled(enabled) => tray.set_enabled(enabled, visible),
                 UiEvent::Rewards { result, fresh } => overlays.show_rewards(&result, fresh),
                 UiEvent::HideRewards => overlays.hide_rewards(),
-                UiEvent::Riven { result, fresh } => overlays.show_riven(&result, fresh),
+                UiEvent::Riven { result, fresh, stay } => overlays.show_riven(&result, fresh, stay),
+                UiEvent::HideRiven => overlays.hide_riven(),
                 UiEvent::TestOverlay => overlays.show_test(),
                 UiEvent::Pinned(list) => overlays.show_pinned(list),
                 UiEvent::HideForCapture(ack) => {

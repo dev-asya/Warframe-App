@@ -438,7 +438,7 @@ fn replay(frames: &[PathBuf], riven: bool, scale: Option<f64>) -> Result<()> {
 fn replay_riven(catalog: &gamedata::Catalog, frame: &std::path::Path, scales: &[f64]) -> Result<()> {
     let image = ocr::screenshot::load(frame)?;
     let started = Instant::now();
-    let (read, text) = ocr::read_riven(&image, &catalog.riven_weapons(), scales)?;
+    let (read, text, _) = ocr::read_riven(&image, &catalog.riven_weapons(), scales)?;
     println!("weapon: {}", read.weapon.as_deref().unwrap_or("(none)"));
     let item = read.weapon.as_deref().and_then(|w| catalog.item_by_name(w));
     let readings: Vec<(&str, f64, bool)> = read.stats.iter().map(|s| (s.stat, s.value, s.negative)).collect();

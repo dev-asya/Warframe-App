@@ -15,7 +15,7 @@
 
 <Card title="Last read from the screen">
   {#if !r || (!r.weapon && !r.error)}
-    <div class="empty"><b>No riven read yet</b>Open a riven in the game so its card shows (cycling it, or its own screen) and press the riven hotkey (F10 unless you changed it in Settings).</div>
+    <div class="empty"><b>No riven read yet</b>Cycle a riven in the game and each roll shows up here, or open one so its card shows and press the riven hotkey (F10 unless you changed it in Settings).</div>
   {:else if r.error}
     <div class="callout">{r.error}</div>
   {:else}
@@ -33,5 +33,12 @@
       <div><b><Plat n={unrolled} /></b><span>sold lately, unrolled</span></div>
     </div>
     {#if m?.url}<p style="margin:10px 0 0"><a href={m.url} target="_blank" rel="noopener">See these listings on warframe.market</a></p>{/if}
+    {#if r.before}
+      {@const old = r.before}
+      <div class="riv-head" style="margin-top:20px"><div class="grow"><b>The roll before</b>
+        <div class="muted">{#if old.market?.count}Listed from <Plat n={old.market.lowest} />, {fmt(old.market.count)} with its positives{:else if old.market}No listings with its positives{/if}</div></div>
+        {#if old.overall}<span class="riv-overall {gradeClass(old.overall)}" title="The average roll">{old.overall}</span>{/if}</div>
+      <RivenStats stats={old.stats} />
+    {/if}
   {/if}
 </Card>

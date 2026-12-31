@@ -70,6 +70,20 @@ const DUVIRI_DONE: &str = "RollDuviriOffers - Duviri Seed:";
 ///
 /// `1584.849 Game [Info]: Level loader: LS_POST_CREATE -> LS_COMPLETE`
 const LOADING: [&str; 2] = ["ExitLevel", "Level loader: LS_POST_CREATE -> LS_COMPLETE"];
+/// The riven cycling screen: opened, its card up, and the question before each cycle (English
+/// clients). As other tools' tests quote a current log (2026-09 to 2026-12), not yet seen in one of ours:
+///
+/// `15560.103 Sys [Info]: Created /Lotus/Interface/OmegaRerollSelection.swf`
+/// `15560.762 Script [Info]: OmegaRerollSelection.lua: Diorama setup`
+/// `15563.844 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to
+/// cycle Nataruk Igni-armanok for 900?, ...`
+const RIVEN_CYCLING: [&str; 3] = [
+    "/Interface/OmegaRerollSelection.swf",
+    "OmegaRerollSelection.lua: Diorama setup",
+    "Are you sure you want to cycle",
+];
+/// Written when that screen is left, but not only then: the screen itself has the last word.
+const RIVEN_LEFT: [&str; 2] = ["bytes of recycled effects", "NpcManager::ClearAgents()"];
 /// Display names carry a trailing platform glyph from the private-use area (U+E000 for PC).
 /// "Logged in <name>" prints the bare name and every later line the glyph form, so never compare
 /// a log name without stripping it.
@@ -521,6 +535,10 @@ pub enum LogEvent {
     Duviri(DuviriOffers),
     RewardScreen,
     RewardScreenClosed,
+    /// The riven cycling screen is open.
+    RivenScreen,
+    /// It may have been left.
+    RivenScreenLeft,
     /// A loading screen.
     Loading,
     /// The log as it was when the watcher found it has been read back.
@@ -614,6 +632,7 @@ pub struct LogWatcher {
     status: Arc<Mutex<LogStatus>>,
     player: Option<String>,
     reward_active: bool,
+    riven_active: bool,
     duviri: DuviriRoll,
 }
 
@@ -628,6 +647,7 @@ impl LogWatcher {
             status: Arc::clone(&status),
             player: None,
             reward_active: false,
+            riven_active: false,
             duviri: DuviriRoll::default(),
         };
         std::thread::Builder::new().name("eelog".into()).spawn(move || watcher.run(&stop)).expect("spawning eelog");
@@ -775,6 +795,13 @@ impl LogWatcher {
                 self.reward_active = false;
                 (self.emit)(LogEvent::RewardScreenClosed);
             }
+        } else if RIVEN_CYCLING.iter().any(|l| line.contains(l)) {
+            self.status().note(line);
+            self.riven_active = true;
+            (self.emit)(LogEvent::RivenScreen);
+        } else if self.riven_active && RIVEN_LEFT.iter().any(|l| line.contains(l)) {
+            self.riven_active = false;
+            (self.emit)(LogEvent::RivenScreenLeft);
         } else if LOADING.iter().any(|h| line.contains(h)) {
             self.status().note(line);
             (self.emit)(LogEvent::Loading);
@@ -785,6 +812,36 @@ impl LogWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_riven_cycling_screen_opens_and_is_left() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&events);
+        let mut watcher = LogWatcher {
+            path_of: Box::new(|| None),
+            emit: Box::new(move |event| match event {
+                LogEvent::RivenScreen => captured.lock().unwrap().push("open"),
+                LogEvent::RivenScreenLeft => captured.lock().unwrap().push("left"),
+                _ => {}
+            }),
+            status: Arc::new(Mutex::new(LogStatus::default())),
+            player: None,
+            reward_active: false,
+            riven_active: false,
+            duviri: DuviriRoll::default(),
+        };
+        for line in [
+            "15450.000 Sys [Info]: Flushed 192 bytes of recycled effects.",
+            "15560.762 Script [Info]: OmegaRerollSelection.lua: Diorama setup",
+            "15563.844 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to cycle Nataruk Igni-armanok for 900?, title= leftItem=/Menu/Confirm_Item_Yes, rightItem=/Menu/Confirm_Item_No)",
+            "15566.032 Script [Info]: Dialog.lua: Dialog::SendResult(4)",
+            "15590.012 Sys [Info]: Freed 1,234 bytes of recycled effects",
+            "15590.013 AI [Info]: NpcManager::ClearAgents() ReadyToCreateAgents = false",
+        ] {
+            watcher.handle(line);
+        }
+        assert_eq!(*events.lock().unwrap(), ["open", "open", "left"]);
+    }
 
     #[test]
     fn reward_watch_starts_at_the_open_line_once_per_screen() {
@@ -800,6 +857,7 @@ mod tests {
             status: Arc::new(Mutex::new(LogStatus::default())),
             player: None,
             reward_active: false,
+            riven_active: false,
             duviri: DuviriRoll::default(),
         };
         for line in [
@@ -850,6 +908,7 @@ mod tests {
             status: Arc::new(Mutex::new(LogStatus::default())),
             player: None,
             reward_active: false,
+            riven_active: false,
             duviri: DuviriRoll::default(),
         };
         watcher.handle("Sys [Info]: Logged in Tenno");
@@ -1007,6 +1066,7 @@ mod tests {
             status: Arc::new(Mutex::new(LogStatus::default())),
             player: None,
             reward_active: false,
+            riven_active: false,
             duviri: DuviriRoll::default(),
         };
         for line in DUVIRI_LOG.lines() {
@@ -1036,6 +1096,7 @@ mod tests {
             status: Arc::new(Mutex::new(LogStatus::default())),
             player: None,
             reward_active: false,
+            riven_active: false,
             duviri: DuviriRoll::default(),
         };
         for line in [

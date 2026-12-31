@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Grades and prices while you cycle a riven.** On the cycling screen the riven panel comes up by
+  itself, without F10, and stays until the card is gone. Each new roll is graded and set against
+  the roll before it, with what rivens with the positives of each are listed for. With an
+  inventory it also shows how often the riven was cycled, what the next cycle costs and the Kuva
+  you had. It can be switched off in Settings.
 - **A Helminth page.** The Warframes you have fed Helminth and the abilities they gave, the ones
   left, which of them you own and can feed now, and the secretions feeding takes. A missing one goes
   on the Farming page in one click. The memory scan reads it from the inventory's `InfestedFoundry`
