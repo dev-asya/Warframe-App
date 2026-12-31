@@ -35,6 +35,8 @@ Linux it runs natively next to the game (no Wine needed for the app itself).
   above it, in Settings) shows its platinum and ducat value, how many you own, whether you still
   need it, and which pick is worth the most. Clicks go through to the game, and the panels leave
   with the screen.
+- **Relics to take:** when the game asks for a relic, a panel at the side lists the held ones for
+  the fissure's tier with the platinum and ducats one opening of each gives on average.
 - **Riven grades:** on the riven cycling screen a panel comes up beside the card. It grades every
   stat, shows where each roll landed and what rivens with the same positives are listed for on
   warframe.market, and sets each new roll against the one before it. With an inventory it also says
@@ -172,6 +174,7 @@ Keys: **Ctrl+K** or **/** to search, **1-9** and **0** to switch pages, **Esc** 
 |---|---|---|
 | F9 | Scan the relic reward screen | `curl -s -X POST http://127.0.0.1:8642/api/rewards/scan` |
 | F10 | Grade the riven card on screen | `curl -s -X POST http://127.0.0.1:8642/api/riven/scan` |
+| Ctrl+F9 | Show or hide the relics to take | `curl -s -X POST http://127.0.0.1:8642/api/relics/toggle` |
 | Ctrl+F7 | Show or hide the farming board over the game | `curl -s -X POST http://127.0.0.1:8642/api/pinned/toggle` |
 
 The reward screen is also read automatically. The game's log says when one opens, and the app

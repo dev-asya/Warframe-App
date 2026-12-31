@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Which relic to take.** When the game asks for a relic, before a fissure and between the rounds
+  of an endless one, a panel at the side lists the ones you hold for that tier: the most platinum
+  first, then any worth more ducats, each at the refinement you hold and as the average of one
+  opening. It also marks relics that drop parts your sets need. Ctrl+F9 starts or hides it, and it
+  can be moved or switched off in Settings.
 - **Grades and prices while you cycle a riven.** On the cycling screen the riven panel comes up by
   itself, without F10, and stays until the card is gone. Each new roll is graded and set against
   the roll before it, with what rivens with the positives of each are listed for. With an

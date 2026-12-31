@@ -5,6 +5,7 @@
 
 pub mod image;
 pub mod matcher;
+pub mod relic_select;
 pub mod reward;
 pub mod riven;
 #[cfg(unix)]

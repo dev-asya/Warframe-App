@@ -315,6 +315,7 @@ pub fn hotkey_lines(_flavour: Option<Flavour>, _port: u16, keys: &[(&str, &str)]
             let desc = match *p {
                 "riven/scan" => "grade the riven on screen",
                 "window/toggle" => "show or hide the window",
+                "relics/toggle" => "show or hide the best relics to take",
                 "pinned/toggle" => "show or hide the farming board over the game",
                 _ => "scan the reward screen",
             };

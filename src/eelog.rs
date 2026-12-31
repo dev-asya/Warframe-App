@@ -84,6 +84,22 @@ const RIVEN_CYCLING: [&str; 3] = [
 ];
 /// Written when that screen is left, but not only then: the screen itself has the last word.
 const RIVEN_LEFT: [&str; 2] = ["bytes of recycled effects", "NpcManager::ClearAgents()"];
+/// The relic selection screen, before a fissure and between the rounds of an endless one, as other
+/// tools' tests quote a current log (2026-10), not yet seen in one of ours:
+///
+/// `886.640 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid`
+/// `22627.535 Script [Info]: ThemedProjectionManager.lua: LoadingCompleteEnd`
+const RELIC_GRID: [&str; 2] =
+    ["ThemedProjectionManager.lua: PopulateInventoryGrid", "ThemedProjectionManager.lua: LoadingCompleteEnd"];
+/// The same screen opens from the ship's relic console, to refine: 22-41 ms after this line. The
+/// star chart's console writes it too, but long before a relic is asked for.
+const CONSOLE_OPENED: &str = "UIConsoleTrigger::Open()";
+const CONSOLE_GAP: f64 = 1.0;
+/// Everybody has chosen.
+const RELICS_CHOSEN: &str = "ThemedProjectionManager.lua: We got all the votes so we can close now!";
+/// Written when a full screen of the interface comes or goes, so not at once after the grid.
+const INPUT_CHANGED: &str = "InitMapping for all devices with bindings";
+const INPUT_GAP: f64 = 3.5;
 /// Display names carry a trailing platform glyph from the private-use area (U+E000 for PC).
 /// "Logged in <name>" prints the bare name and every later line the glyph form, so never compare
 /// a log name without stripping it.
@@ -227,6 +243,44 @@ impl DuviriRoll {
             picks.push(pick);
         }
         None
+    }
+}
+
+/// Follows the relic selection screen, line by line.
+#[derive(Default)]
+struct RelicScreen {
+    /// When its grid was last filled, in the log's seconds; None while it is not up.
+    open: Option<f64>,
+    console: Option<f64>,
+    /// It is the ship's relic console.
+    refining: bool,
+}
+
+impl RelicScreen {
+    /// True when the screen has opened (or filled its grid again), false when it was left.
+    fn feed(&mut self, line: &str) -> Option<bool> {
+        let at = line_seconds(line).unwrap_or(0.0);
+        if RELIC_GRID.iter().any(|l| line.contains(l)) {
+            self.refining |=
+                self.open.is_none() && self.console.is_some_and(|t| (0.0..CONSOLE_GAP).contains(&(at - t)));
+            self.open = Some(at);
+            return (!self.refining).then_some(true);
+        }
+        let console = line.contains(CONSOLE_OPENED);
+        if console {
+            self.console = Some(at);
+        }
+        let opened = self.open?;
+        let left = console
+            || line.contains(RELICS_CHOSEN)
+            || line.contains(REWARD_OPENED)
+            || LOADING.iter().any(|l| line.contains(l))
+            || (line.contains(INPUT_CHANGED) && at - opened > INPUT_GAP);
+        if !left {
+            return None;
+        }
+        self.open = None;
+        (!std::mem::take(&mut self.refining)).then_some(false)
     }
 }
 
@@ -539,6 +593,10 @@ pub enum LogEvent {
     RivenScreen,
     /// It may have been left.
     RivenScreenLeft,
+    /// The game asks which relic to take.
+    RelicScreen,
+    /// It may have stopped asking.
+    RelicScreenLeft,
     /// A loading screen.
     Loading,
     /// The log as it was when the watcher found it has been read back.
@@ -633,6 +691,7 @@ pub struct LogWatcher {
     player: Option<String>,
     reward_active: bool,
     riven_active: bool,
+    relics: RelicScreen,
     duviri: DuviriRoll,
 }
 
@@ -648,6 +707,7 @@ impl LogWatcher {
             player: None,
             reward_active: false,
             riven_active: false,
+            relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
         };
         std::thread::Builder::new().name("eelog".into()).spawn(move || watcher.run(&stop)).expect("spawning eelog");
@@ -778,6 +838,14 @@ impl LogWatcher {
         if let Some(picks) = self.duviri.feed(line) {
             (self.emit)(LogEvent::Duviri(DuviriOffers { picks, rolled: Some(now()) }));
         }
+        match self.relics.feed(line) {
+            Some(true) => {
+                self.status().note(line);
+                (self.emit)(LogEvent::RelicScreen);
+            }
+            Some(false) => (self.emit)(LogEvent::RelicScreenLeft),
+            None => {}
+        }
         if line.contains(REWARD_OPENED) {
             // A new screen, even should the last one's shut-down line have been missed.
             self.status().note(line);
@@ -814,6 +882,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_relic_selection_screen_opens_and_is_left_but_not_the_ships_console() {
+        let mut screen = RelicScreen::default();
+        let mut feed = |lines: &[&str]| lines.iter().filter_map(|l| screen.feed(l)).collect::<Vec<_>>();
+        // From the star chart, itself opened at a console.
+        assert_eq!(
+            feed(&[
+                "7306.622 Sys [Info]: UIConsoleTrigger::Open() /Layer0/Layer36/UIConsoleTrigger1",
+                "7335.160 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid",
+                "7335.260 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGridEnd",
+                "7335.300 Input [Info]: InitMapping for all devices with bindings /Configs/EE.cfg/LotusWindows_KeyBindings and filter /EE/Types/Input/MenuInputFilter",
+                "7335.649 Script [Info]: ThemedProjectionManager.lua: LoadingCompleteEnd",
+                "7350.000 Script [Info]: ThemedProjectionManager.lua: We got all the votes so we can close now!",
+                "7350.100 Input [Info]: InitMapping for all devices with bindings /Configs/EE.cfg/LotusWindows_KeyBindings and filter /EE/Types/Input/MapReduxInputFilter",
+            ]),
+            [true, true, true, false]
+        );
+        // The ship's relic console, with a tab switched a while later.
+        assert!(
+            feed(&[
+                "22627.127 Sys [Info]: UIConsoleTrigger::Open() /Layer255/Layer1/Layer31/UIConsoleTrigger3",
+                "22627.168 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid",
+                "22627.535 Script [Info]: ThemedProjectionManager.lua: LoadingCompleteEnd",
+                "22640.535 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid",
+                "22660.000 Input [Info]: InitMapping for all devices with bindings /Configs/EE.cfg/LotusWindows_KeyBindings and filter /Lotus/Types/Player/TennoInputFilter",
+            ])
+            .is_empty()
+        );
+        // Between two rounds, right after the reward screen; the game goes on without a votes line.
+        assert_eq!(
+            feed(&[
+                "23000.102 Script [Info]: ProjectionRewardChoice.lua: Relic reward screen shut down",
+                "23000.168 Script [Info]: ThemedProjectionManager.lua: PopulateInventoryGrid",
+                "23020.000 Input [Info]: InitMapping for all devices with bindings /Configs/EE.cfg/LotusWindows_KeyBindings and filter /Lotus/Types/Player/TennoInputFilter",
+            ]),
+            [true, false]
+        );
+    }
+
+    #[test]
     fn the_riven_cycling_screen_opens_and_is_left() {
         let events = Arc::new(Mutex::new(Vec::new()));
         let captured = Arc::clone(&events);
@@ -828,6 +935,7 @@ mod tests {
             player: None,
             reward_active: false,
             riven_active: false,
+            relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
         };
         for line in [
@@ -858,6 +966,7 @@ mod tests {
             player: None,
             reward_active: false,
             riven_active: false,
+            relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
         };
         for line in [
@@ -909,6 +1018,7 @@ mod tests {
             player: None,
             reward_active: false,
             riven_active: false,
+            relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
         };
         watcher.handle("Sys [Info]: Logged in Tenno");
@@ -1067,6 +1177,7 @@ mod tests {
             player: None,
             reward_active: false,
             riven_active: false,
+            relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
         };
         for line in DUVIRI_LOG.lines() {
@@ -1097,6 +1208,7 @@ mod tests {
             player: None,
             reward_active: false,
             riven_active: false,
+            relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
         };
         for line in [

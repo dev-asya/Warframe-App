@@ -208,6 +208,8 @@
           {@render toggle(s, "riven_overlay_enabled", "Show riven grades over the game", "A panel beside the card, on the cycling screen or after a riven scan with the hotkey.")}
           {@render toggle(s, "riven_overlay_auto", "Grade rivens while you cycle them", "On the cycling screen the panel comes up by itself and compares each new roll with the one before. The game's log can report the screen a few seconds late; the hotkey starts it at once.")}
           {@render number(s, "riven_overlay_seconds", "Hide the riven panel after", "Seconds. On the cycling screen it stays until the card is gone.", 3, 300)}
+          {@render toggle(s, "relic_overlay_enabled", "Recommend relics when the game asks for one", "Before a fissure and between its rounds, lists the relics you hold for its tier by the platinum and ducats one opening gives on average. Needs an inventory. The game's log can report the screen a few seconds late; the hotkey starts it at once.")}
+          {@render select(s, "relic_side", "Recommended relics", "The farming board gives way while they are up on its side.", [["right", "At the right edge"], ["left", "At the left edge"]])}
           {@render select(s, "pinned_side", "Farming board over the game", "What your tasks still miss, put up and taken down with the hotkey below or from the Farming page.", [["right", "At the right edge"], ["left", "At the left edge"]])}
           {#if linux}
             {@render select(s, "overlay_backend", "Keep overlays above the game with", "Takes effect after a restart.", [["auto", "Automatic"], ["layer-shell", "Layer shell (Hyprland, Sway, KDE)"], ["x11", "X11 window (GNOME, X11 sessions)"]])}
@@ -225,6 +227,7 @@
           {@render text(s, "hotkey_window", "Show or hide the window", "Toggles the window between the tray and your screen. Clear to disable.", "")}
           {@render text(s, "hotkey_rewards", "Read the reward screen", "", "")}
           {@render text(s, "hotkey_riven", "Grade the riven on screen", "", "")}
+          {@render text(s, "hotkey_relics", "Show or hide the recommended relics", "For the relic selection screen. Clear to disable.", "")}
           {@render text(s, "hotkey_pinned", "Show or hide the farming board over the game", "Clear to disable.", "")}
           <div class="row" style="margin-top:12px"><button onclick={installKeys}>{linux ? "Install hotkeys" : "Register hotkeys"}</button><span class="muted" style="font-size:13px">{keys.data?.note ?? ""}</span></div>
           <pre class="lines">{(keys.data?.lines ?? []).join("\n")}</pre>

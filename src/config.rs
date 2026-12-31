@@ -132,7 +132,7 @@ pub enum PanelPosition {
     Above,
 }
 
-/// Which edge of the game the farming board sits at.
+/// Which edge of the game a panel (the farming board, the relic list) sits at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
 #[serde(rename_all = "kebab-case")]
@@ -159,6 +159,8 @@ pub struct Settings {
     pub hotkey_window: String,
     /// Shows or hides the farming board over the game.
     pub hotkey_pinned: String,
+    /// Shows or hides the held relics worth most over the relic selection screen.
+    pub hotkey_relics: String,
     /// Closing the window hides it to the system tray (Quickshell / status bar / Windows tray)
     /// instead of quitting the app.
     pub minimize_to_tray: bool,
@@ -166,6 +168,10 @@ pub struct Settings {
     pub riven_overlay_seconds: u32,
     /// On the riven cycling screen, grade the card by itself and compare every new roll.
     pub riven_overlay_auto: bool,
+    /// When the game asks for a relic, list the held ones worth most at its side.
+    pub relic_overlay_enabled: bool,
+    /// The edge of the game that list sits at.
+    pub relic_side: PinnedSide,
     /// Last resort; read-only, off by default. When on, the inventory is read automatically at
     /// a login and at loading screens (see `services::memscan`).
     pub memory_scan_enabled: bool,
@@ -205,10 +211,13 @@ impl Default for Settings {
             hotkey_riven: "F10".into(),
             hotkey_window: "F8".into(),
             hotkey_pinned: "ctrl + F7".into(),
+            hotkey_relics: "ctrl + F9".into(),
             minimize_to_tray: false,
             riven_overlay_enabled: true,
             riven_overlay_seconds: 20,
             riven_overlay_auto: true,
+            relic_overlay_enabled: true,
+            relic_side: PinnedSide::Right,
             memory_scan_enabled: false,
             ocr_enabled: true,
             screenshot_tool: ScreenshotTool::Auto,

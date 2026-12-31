@@ -28,6 +28,8 @@ pub enum UiEvent {
         stay: bool,
     },
     HideRiven,
+    /// The held relics to take, over the relic selection screen; `None` takes them down.
+    Relics(Option<Arc<crate::recommend::RelicAdvice>>),
     TestOverlay,
     /// The farming board over the game: put up or brought up to date, or (`None`) taken down.
     Pinned(Option<Arc<crate::pinned::PinnedList>>),

@@ -378,6 +378,7 @@ fn action_text(path: &str) -> &'static str {
     match path {
         "riven/scan" => "Grade the riven on screen",
         "window/toggle" => "Show or hide the window",
+        "relics/toggle" => "Show or hide the best relics to take",
         "pinned/toggle" => "Show or hide the farming board over the game",
         _ => "Read the reward screen",
     }

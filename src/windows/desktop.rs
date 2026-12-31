@@ -156,7 +156,7 @@ impl overlay::Presenter for Overlay {
 type Overlays = overlay::Overlays<Overlay>;
 
 fn next_deadline(o: &Overlays) -> Option<Instant> {
-    [o.strip.hide_at.get(), o.riven.hide_at.get(), o.next_tick()].into_iter().flatten().min()
+    [o.strip.hide_at.get(), o.riven.hide_at.get(), o.relics.hide_at.get(), o.next_tick()].into_iter().flatten().min()
 }
 
 /// The game's window (screen pixels) and the desktop's scale; the primary monitor when the game
@@ -216,6 +216,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
     let overlays = Overlays {
         strip: Overlay::new(Arc::clone(&state))?,
         riven: Overlay::new(Arc::clone(&state))?,
+        relics: Overlay::new(Arc::clone(&state))?,
         state,
         screen: Box::new(screen),
         pinned: Overlay::new(Arc::clone(&board_state))?,
@@ -264,6 +265,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
                 UiEvent::HideRewards => overlays.hide_rewards(),
                 UiEvent::Riven { result, fresh, stay } => overlays.show_riven(&result, fresh, stay),
                 UiEvent::HideRiven => overlays.hide_riven(),
+                UiEvent::Relics(advice) => overlays.show_relics(advice.as_deref()),
                 UiEvent::TestOverlay => overlays.show_test(),
                 UiEvent::Pinned(list) => overlays.show_pinned(list),
                 UiEvent::HideForCapture(ack) => {
@@ -280,6 +282,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
         let now = Instant::now();
         overlays.strip.expire(now);
         overlays.riven.expire(now);
+        overlays.relics.expire(now);
         overlays.tick(now);
         if !matches!(*flow, ControlFlow::ExitWithCode(_)) {
             *flow = next_deadline(&overlays).map_or(ControlFlow::Wait, ControlFlow::WaitUntil);

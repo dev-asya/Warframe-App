@@ -256,6 +256,7 @@ pub fn overlays(backend: Backend, state: Arc<App>) -> Overlays {
         state,
         strip: panel("warframeproject-rewards"),
         riven: panel("warframeproject-riven"),
+        relics: panel("warframeproject-relics"),
         screen: Box::new(move |ui_scale| screen(backend, ui_scale)),
         pinned: panel("warframeproject-pinned"),
         // The compositors differ in what they tell about the window in front.

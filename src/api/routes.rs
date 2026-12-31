@@ -229,6 +229,7 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
                 })
             }),
         )
+        .route("/api/relics/toggle", post(|s: State<Engine>, _: Body| change(s, |e| e.toggle_relics())))
         .route("/api/pinned/toggle", post(|s: State<Engine>, _: Body| change(s, |e| e.toggle_pinned())))
         .route("/api/overlay/test", post(|s: State<Engine>, _: Body| change(s, |e| e.test_overlay())))
         .route("/api/hotkeys/register", post(|s: State<Engine>, _: Body| view(s, |e| e.install_hotkeys())))

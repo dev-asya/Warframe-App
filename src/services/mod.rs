@@ -17,6 +17,7 @@ pub mod catalog;
 pub mod gamelog;
 pub mod memscan;
 pub mod notifications;
+pub mod relic_screen;
 pub mod scans;
 pub mod settings;
 pub mod shell;

@@ -187,6 +187,7 @@ pub fn run(state: Arc<App>, url: &str, backend: Backend) -> Result<()> {
                 UiEvent::HideRewards => overlays.hide_rewards(),
                 UiEvent::Riven { result, fresh, stay } => overlays.show_riven(&result, fresh, stay),
                 UiEvent::HideRiven => overlays.hide_riven(),
+                UiEvent::Relics(advice) => overlays.show_relics(advice.as_deref()),
                 UiEvent::TestOverlay => overlays.show_test(),
                 UiEvent::Pinned(list) => overlays.show_pinned(list),
                 UiEvent::HideForCapture(ack) => {

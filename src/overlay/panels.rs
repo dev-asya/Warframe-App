@@ -1,10 +1,12 @@
-//! The two overlays' look: the price panel under each reward card and the riven grade panel.
+//! The overlays' look: the price panel under each reward card, the riven grades, the farming board
+//! and the relics to take.
 //! Sizes are multiples of `u`, the pixels per unit of the reward screen, so they grow with it.
 
 use tiny_skia::Pixmap;
 
 use super::canvas::{self, Canvas, Colour, Face, Style};
 use crate::pinned::PinnedList;
+use crate::recommend::{RelicAdvice, RelicChoice};
 use crate::rivens::Graded;
 use crate::services::scans::{RewardItem, RewardResult, RivenBefore, RivenResult};
 
@@ -545,6 +547,103 @@ fn pinned_into(c: &mut Canvas, l: &PinnedList, w: f32, height: Option<f32>, u: f
         line(c, &mut y, Style::new(Face::Label, 14.5 * u, NOW), &format!("Farm next: {}", n.place));
         for t in text.wrap(&n.items.join(", "), iw) {
             line(c, &mut y, text, &t);
+        }
+    }
+    y + pad + 1.0
+}
+
+// ---------------------------------------------------------------- the relics to take
+
+/// The held relics worth most, `width` pixels wide and as tall as the list, cut at `max_height`.
+pub fn relics(a: &RelicAdvice, width: u32, max_height: u32, u: f32) -> Pixmap {
+    let height = relics_into(&mut Canvas::measure(), a, width as f32, None, u).min(max_height as f32);
+    let mut c = Canvas::new(width, height.ceil() as u32);
+    relics_into(&mut c, a, width as f32, Some(height), u);
+    c.pixmap
+}
+
+/// Draws the list `w` wide (the background only when its `height` is known); its height.
+fn relics_into(c: &mut Canvas, a: &RelicAdvice, w: f32, height: Option<f32>, u: f32) -> f32 {
+    if let Some(h) = height {
+        c.fill(0.0, 0.0, w, h, CORNER * u, PANEL);
+    }
+    let pad = 13.0 * u;
+    let x = 1.0 + pad;
+    let iw = w - 2.0 - 2.0 * pad;
+    let gap = 6.0 * u;
+    let mut y = 1.0 + pad;
+    let title = Style::new(Face::Display, 16.0 * u, WEAPON);
+    let text = Style::new(Face::Text, 13.0 * u, MUTED);
+    let heading = match a.era.as_deref() {
+        Some(era) => format!("Best {era} relics"),
+        None => "Best relics".into(),
+    };
+    c.text(title, x, y + title.ascent(), &title.fit(&heading, iw));
+    y += title.line();
+    if let Some(message) = &a.message {
+        for t in text.wrap(message, iw) {
+            c.text(text, x, y + text.ascent(), &t);
+            y += text.line();
+        }
+        return y + pad + 1.0;
+    }
+
+    // Two columns of numbers at the right, each as wide as its heading.
+    let column = Style::new(Face::TextBold, 12.0 * u, MUTED);
+    let col_w = column.width("Platinum").max(column.width("Ducats")) + 8.0 * u;
+    let ends = [x + iw - col_w, x + iw];
+    c.text(text, x, y + text.ascent(), &text.fit("Average per opening", iw - 2.0 * col_w));
+    for (label, end) in ["Platinum", "Ducats"].into_iter().zip(ends) {
+        c.text(column, end - column.width(label), y + text.ascent(), label);
+    }
+    y += text.line();
+
+    let all = || a.best.iter().chain(&a.ducats);
+    let top = |of: fn(&RelicChoice) -> Option<f64>| all().filter_map(of).fold(0.0, f64::max);
+    let (most_plat, most_ducats) = (top(|r| r.platinum), top(|r| r.ducats));
+    for (k, r) in all().enumerate() {
+        if k == a.best.len() {
+            y += gap;
+            c.text(column, x, y + column.ascent(), &column.fit("For ducats", iw));
+            y += column.line();
+        }
+        y = rule(c, x, y + gap, iw, u);
+        let row = y;
+        let name = Style::new(Face::Label, 14.5 * u, NAME);
+        let room = iw - 2.0 * col_w;
+        let after = c.text(name, x, y + name.ascent(), &name.fit(&r.name, room));
+        if r.refinement != "Intact" {
+            let refined = Style::new(Face::Text, 13.0 * u, MUTED);
+            let label = refined.fit(&format!("  {}", r.refinement), x + room - after);
+            c.text(refined, after, y + name.ascent(), &label);
+        }
+        y += name.line();
+        let after = c.text(text, x, y + text.ascent(), &text.fit(&format!("{} held", r.held), room));
+        if r.needs > 0 {
+            let needed = Style::new(Face::TextBold, 13.0 * u, NEEDED);
+            let label = needed.fit(
+                &format!("  {} {} needed", r.needs, if r.needs == 1 { "part" } else { "parts" }),
+                x + room - after,
+            );
+            c.text(needed, after, y + text.ascent(), &label);
+        }
+        y += text.line();
+        let values = [(r.platinum, most_plat, r.partial), (r.ducats, most_ducats, false)];
+        for ((value, most, partial), end) in values.into_iter().zip(ends) {
+            let colour = if value.is_some_and(|v| v > 0.0 && v >= most) { NOW } else { PLAT };
+            let number = Style::new(Face::Display, 16.0 * u, if value.is_some() { colour } else { NONE });
+            let shown = match value {
+                Some(v) => format!("{v:.1}{}", if partial { "+" } else { "" }),
+                None => "?".into(),
+            };
+            c.text(number, end - number.width(&shown), baseline(number, row, y - row), &shown);
+        }
+    }
+    if all().any(|r| r.partial || r.platinum.is_none()) {
+        y = rule(c, x, y + gap, iw, u);
+        for t in text.wrap("+ or ?: some prices are still loading.", iw) {
+            c.text(text, x, y + text.ascent(), &t);
+            y += text.line();
         }
     }
     y + pad + 1.0

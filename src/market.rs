@@ -403,6 +403,12 @@ impl Market {
         *self.items.write().unwrap_or_else(|e| e.into_inner()) = index_items(list);
     }
 
+    #[cfg(test)]
+    pub fn set_price(&self, slug: &str, sell: Option<i64>) {
+        let price = Price { sell, t: now(), ..Price::default() };
+        self.prices.lock().unwrap().entries.insert(slug.to_string(), price);
+    }
+
     pub fn ducats(&self, slug: Option<&str>) -> Option<i64> {
         let items = self.items.read().unwrap_or_else(|e| e.into_inner());
         slug.and_then(|s| items.by_slug.get(s)).and_then(|i| i.ducats)

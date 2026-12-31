@@ -19,6 +19,10 @@ hotkey_window: string,
  */
 hotkey_pinned: string, 
 /**
+ * Shows or hides the held relics worth most over the relic selection screen.
+ */
+hotkey_relics: string, 
+/**
  * Closing the window hides it to the system tray (Quickshell / status bar / Windows tray)
  * instead of quitting the app.
  */
@@ -27,6 +31,14 @@ minimize_to_tray: boolean, riven_overlay_enabled: boolean, riven_overlay_seconds
  * On the riven cycling screen, grade the card by itself and compare every new roll.
  */
 riven_overlay_auto: boolean, 
+/**
+ * When the game asks for a relic, list the held ones worth most at its side.
+ */
+relic_overlay_enabled: boolean, 
+/**
+ * The edge of the game that list sits at.
+ */
+relic_side: PinnedSide, 
 /**
  * Last resort; read-only, off by default. When on, the inventory is read automatically at
  * a login and at loading screens (see `services::memscan`).

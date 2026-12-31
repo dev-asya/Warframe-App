@@ -34,6 +34,7 @@ use crate::services::lock;
 use crate::services::memscan::MemscanService;
 use crate::services::memscan::MemscanStatus;
 use crate::services::notifications::Notifications;
+use crate::services::relic_screen::RelicScreenService;
 use crate::services::scans::{RewardResult, RivenResult, ScanService};
 use crate::services::settings::SettingsStore;
 use crate::services::shell::{Shell, UiEvent};
@@ -64,6 +65,7 @@ pub struct App {
     pub world: Arc<WorldService>,
     pub log: Arc<LogService>,
     pub scans: Arc<ScanService>,
+    relic_screen: Arc<RelicScreenService>,
     pub memscan: Arc<MemscanService>,
     notifications: Arc<Notifications>,
     /// The background work that must finish before the app ends (it saves what it holds).
@@ -132,6 +134,12 @@ impl App {
             tasks.clone(),
             stop.clone(),
         ));
+        let relic_screen = Arc::new(RelicScreenService::new(
+            Arc::clone(&settings),
+            Arc::clone(&accounts),
+            Arc::clone(&shell),
+            Arc::clone(&scans),
+        ));
         let memscan = Arc::new(MemscanService::new(
             Arc::clone(&settings),
             Arc::clone(&accounts),
@@ -152,6 +160,7 @@ impl App {
             accounts,
             world,
             log,
+            relic_screen,
             scans,
             memscan,
             notifications,
@@ -305,6 +314,8 @@ impl App {
             LogEvent::RewardScreenClosed => self.scans.on_reward_screen_closed(),
             LogEvent::RivenScreen => self.scans.on_riven_screen(),
             LogEvent::RivenScreenLeft => self.scans.on_riven_screen_left(),
+            LogEvent::RelicScreen => self.relic_screen.on_opened(),
+            LogEvent::RelicScreenLeft => self.relic_screen.on_left(),
             LogEvent::Loading => self.memscan.schedule(Duration::from_secs(3), true),
             LogEvent::Active => {}
         }
@@ -736,6 +747,16 @@ impl App {
         Ok(())
     }
 
+    /// Lists the held relics worth most over the relic selection screen without waiting for the
+    /// log, or takes the list down.
+    pub fn toggle_relics(&self) -> Result<()> {
+        if !self.shell.present() {
+            return Err(UserError::new("The overlay only exists in the desktop app.").into());
+        }
+        self.relic_screen.toggle();
+        Ok(())
+    }
+
     /// Puts the farming board up over the game, or takes it down. While it is up it follows the
     /// board and the inventory.
     pub fn toggle_pinned(self: &Arc<Self>) -> Result<()> {
@@ -806,7 +827,7 @@ impl App {
     /// The port hotkeys call and the keys. The compositor's binds are kept in its config and
     /// outlive this run, so they call the port of the settings (which the next start binds); the
     /// keys Windows lends the app last only this run, so they call the port bound now.
-    fn hotkey_keys(&self) -> (u16, [(String, &'static str); 4]) {
+    fn hotkey_keys(&self) -> (u16, [(String, &'static str); 5]) {
         let s = self.settings.get();
         let port = if cfg!(windows) { self.port } else { s.port };
         let keys = [
@@ -814,6 +835,7 @@ impl App {
             (s.hotkey_riven, "riven/scan"),
             (s.hotkey_window, "window/toggle"),
             (s.hotkey_pinned, "pinned/toggle"),
+            (s.hotkey_relics, "relics/toggle"),
         ];
         (port, keys)
     }

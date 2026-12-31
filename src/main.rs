@@ -33,6 +33,7 @@ mod ocr;
 mod overlay;
 mod pinned;
 mod process;
+mod recommend;
 mod relics;
 mod rivens;
 mod selling;

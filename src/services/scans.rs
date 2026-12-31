@@ -418,7 +418,7 @@ pub struct ScanService {
 }
 
 /// Runs blocking work (screen capture, OCR, files) on the blocking pool.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+pub(super) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("the scan hit a bug (see the app's log): {e}"))
 }
 
@@ -492,6 +492,27 @@ impl ScanService {
 
     pub fn riven(&self) -> Option<Arc<RivenResult>> {
         lock(&self.riven).clone()
+    }
+
+    // ------------------------------------------------------------ for the relic selection screen
+
+    /// Runs `work` as one of the tasks shutdown waits for.
+    pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
+        self.tasks.spawn(work);
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+
+    /// Waits for `time`; true when the app quits meanwhile.
+    pub async fn pause(&self, time: Duration) -> bool {
+        tokio::time::timeout(time, self.stop.cancelled()).await.is_ok()
+    }
+
+    /// The turn to capture and read the screen, one at a time.
+    pub async fn exclusive(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.scan_lock.lock().await
     }
 
     /// The interface scales to look for the reward cards at: EE.cfg's, then the one they were
