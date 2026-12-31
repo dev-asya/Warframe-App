@@ -207,6 +207,9 @@
           {@render number(s, "overlay_seconds", "Take the prices down at the latest after", "Seconds. They normally go with the reward screen.", 3, 120)}
           {@render toggle(s, "riven_overlay_enabled", "Show riven grades over the game", "A panel beside the card, on the cycling screen or after a riven scan with the hotkey.")}
           {@render toggle(s, "riven_overlay_auto", "Grade rivens while you cycle them", "On the cycling screen the panel comes up by itself and compares each new roll with the one before. The game's log can report the screen a few seconds late; the hotkey starts it at once.")}
+          {#if !linux}
+            {@render toggle(s, "live_log_lines", "Notice the cycling screen sooner", "Listens to the log messages Warframe sends out while it runs, instead of waiting for its log file. The game is not opened or changed, but third-party tools are used at your own risk. Only one program gets these messages: if AlecaFrame or WFInfo listens, it goes first.")}
+          {/if}
           {@render number(s, "riven_overlay_seconds", "Hide the riven panel after", "Seconds. On the cycling screen it stays until the card is gone.", 3, 300)}
           {@render toggle(s, "relic_overlay_enabled", "Recommend relics when the game asks for one", "Before a fissure and between its rounds, lists the relics you hold for its tier by the platinum and ducats one opening gives on average. Needs an inventory. The game's log can report the screen a few seconds late; the hotkey starts it at once.")}
           {@render select(s, "relic_side", "Recommended relics", "The farming board gives way while they are up on its side.", [["right", "At the right edge"], ["left", "At the left edge"]])}

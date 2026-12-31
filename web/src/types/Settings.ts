@@ -32,6 +32,11 @@ minimize_to_tray: boolean, riven_overlay_enabled: boolean, riven_overlay_seconds
  */
 riven_overlay_auto: boolean, 
 /**
+ * Windows: listen to the log lines the game sends out live, to notice the cycling screen
+ * sooner than EE.log tells of it. Off unless the player asks for it.
+ */
+live_log_lines: boolean, 
+/**
  * When the game asks for a relic, list the held ones worth most at its side.
  */
 relic_overlay_enabled: boolean, 

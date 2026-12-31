@@ -70,7 +70,9 @@ impl LogService {
         #[cfg(windows)]
         {
             let live = events.clone();
+            let settings = Arc::clone(&self.settings);
             crate::debug_output::start(
+                move || settings.get().live_log_lines,
                 move |text| {
                     if let Some(ev) = eelog::live_riven_event(text) {
                         let _ = live.send(ev);
