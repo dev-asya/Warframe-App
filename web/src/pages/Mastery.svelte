@@ -10,7 +10,7 @@
   import Seg from "../components/Seg.svelte";
   import StatusPill from "../components/StatusPill.svelte";
   import { openDetails } from "../lib/app.svelte";
-  import { fmt } from "../lib/format";
+  import { READINESS, fmt } from "../lib/format";
   import { loader } from "../lib/loader.svelte";
   import type { MasteryRow } from "../types/MasteryRow";
   import type { Summary } from "../types/Summary";
@@ -25,7 +25,7 @@
     return (page.data ?? []).filter((r) =>
       (st.status === "" || (st.status === "todo" ? r.status !== "mastered" : r.status === st.status)) &&
       (!st.cat || r.category === st.cat) && (!st.prime || (st.prime === "prime" ? r.isPrime : !r.isPrime)) &&
-      (!st.unvaulted || !r.vaulted) && (!st.buildable || r.buildable) && (!q || r.name.toLowerCase().includes(q)) &&
+      (!st.unvaulted || !r.vaulted) && (!st.buildable || r.readiness === "ready") && (!q || r.name.toLowerCase().includes(q)) &&
       (st.maxMr === "" || (r.masteryReq || 0) <= Number(st.maxMr)));
   });
   const visible = $derived(rows.slice(0, st.limit));
@@ -38,7 +38,8 @@
     const parts = r.parts ?? [];
     if (r.status === "leveling") return { text: `Rank ${r.rank} of ${r.maxRank}`, cls: "" };
     if (!parts.length) return { text: r.requires?.length ? `Needs ${r.requires.join(", ")}` : "", cls: "" };
-    if (r.buildable) return { text: "Parts collected", cls: "lotus" };
+    const x = READINESS[r.readiness ?? ""];
+    if (x) return { text: x.text, cls: x.tone };
     const have = parts.filter((p) => p.have >= p.need).length;
     const farm = r.farm?.[0];
     return { text: `${have} of ${parts.length} parts${farm?.relics[0] ? `; crack ${farm.relics[0]}` : ""}`, cls: "" };
@@ -67,7 +68,7 @@
         <select aria-label="Mastery rank needed" bind:value={st.maxMr}><option value="">Any MR</option>{#each Array.from({ length: 19 }, (_, i) => i) as i}<option value={String(i)}>MR {i} or lower</option>{/each}</select>
         <select aria-label="Prime filter" bind:value={st.prime}><option value="">All items</option><option value="prime">Primes only</option><option value="nonprime">Non-Primes only</option></select>
         <label class="check"><input type="checkbox" bind:checked={st.unvaulted} />Not vaulted</label>
-        <label class="check" title="Parts may include unbuilt blueprints; resources and required equipment are not checked"><input type="checkbox" bind:checked={st.buildable} />Parts collected</label>
+        <label class="check" title="Its blueprint, finished parts, resources and required equipment are all in hand"><input type="checkbox" bind:checked={st.buildable} />Ready to craft</label>
         <Seg options={[["table", "Table"], ["cards", "Cards"]] as const} bind:value={st.layout} label="Mastery display" />
         <span class="count">{fmt(rows.length)} items</span>
       </div>

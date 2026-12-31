@@ -5,6 +5,7 @@
 
 pub mod image;
 pub mod matcher;
+pub mod relic_select;
 pub mod reward;
 pub mod riven;
 #[cfg(unix)]
@@ -93,22 +94,35 @@ pub fn read_rewards(frame: &Rgb, names: &Names) -> Result<(Vec<RewardMatch>, Str
 /// `scales`, so a second card beside it (the old roll on the confirm screen) or the "lock trait"
 /// box cannot mix into the read. Only when no reading there names a weapon and a stat is the
 /// whole frame read, as before.
-pub fn read_riven(frame: &Rgb, weapons: &[String], scales: &[f64]) -> Result<(riven::RivenRead, String)> {
+///
+/// The last value says whether it was the card in the middle.
+pub fn read_riven(frame: &Rgb, weapons: &[String], scales: &[f64]) -> Result<(riven::RivenRead, String, bool)> {
+    if let Some((read, text)) = read_riven_card(frame, weapons, scales)? {
+        return Ok((read, text, true));
+    }
+    let text = tesseract::text(&image::riven_frame(frame), 6)?;
+    Ok((riven::parse(&text, weapons), text, false))
+}
+
+/// The pixels a card in the middle of the screen has its text in, at each of `scales`.
+pub fn riven_card_crops(frame: &Rgb, scales: &[f64]) -> Vec<Rgb> {
+    let scales = if scales.is_empty() { &[1.0] } else { scales };
+    scales
+        .iter()
+        .filter_map(|&s| riven::card_box(frame.width, frame.height, s))
+        .map(|(x0, y0, x1, y1)| frame.crop(x0, y0, x1, y1))
+        .collect()
+}
+
+/// The riven card in the middle of the screen, if a weapon and a stat can be read there.
+pub fn read_riven_card(frame: &Rgb, weapons: &[String], scales: &[f64]) -> Result<Option<(riven::RivenRead, String)>> {
     if which("tesseract").is_none() {
         bail!("tesseract is not installed, so the riven card cannot be read.");
     }
     if frame.width < 16 || frame.height < 16 {
         bail!("screenshot is too small ({}x{}) to read a riven.", frame.width, frame.height);
     }
-    let mut scales: Vec<f64> = scales.to_vec();
-    if scales.is_empty() {
-        scales.push(1.0);
-    }
-    let crops: Vec<Gray> = scales
-        .iter()
-        .filter_map(|&s| riven::card_box(frame.width, frame.height, s))
-        .flat_map(|(x0, y0, x1, y1)| image::riven_card_variants(&frame.crop(x0, y0, x1, y1)))
-        .collect();
+    let crops: Vec<Gray> = riven_card_crops(frame, scales).iter().flat_map(image::riven_card_variants).collect();
     let reads: Vec<Result<String>> = std::thread::scope(|s| {
         let jobs: Vec<_> = crops.iter().map(|v| s.spawn(move || tesseract::text(v, 6))).collect();
         jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| bail!("tesseract thread panicked"))).collect()
@@ -121,11 +135,7 @@ pub fn read_riven(frame: &Rgb, weapons: &[String], scales: &[f64]) -> Result<(ri
             best = Some((read, text));
         }
     }
-    if let Some(found) = best {
-        return Ok(found);
-    }
-    let text = tesseract::text(&image::riven_frame(frame), 6)?;
-    Ok((riven::parse(&text, weapons), text))
+    Ok(best)
 }
 
 // ------------------------------------------------------------------ the frame archive

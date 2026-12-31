@@ -1,21 +1,21 @@
 //! When the inventory is read from the game's memory, and what is done with what was read.
 //!
-//! Off unless the user switches it on. Then it is automatic and only automatic: after a login,
-//! after a mission (the log's sync hints), when the log has been read back while the game runs,
-//! and shortly after it is switched on - never on a timer. Scans never overlap and start at least
+//! Off unless the user switches it on. Then it runs at a login and at a loading screen, as the log
+//! tells them, and at no other time: not when it is switched on, not when the app starts beside a
+//! running game, never on a timer. Scans never overlap and start at least
 //! `MEMSCAN_GAP` apart; a capture that is cut short or another account's is held back and the
-//! read retried (`retries`).
+//! read retried once.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::anyhow;
 use serde::Serialize;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::accounts::AccountService;
+use super::blocking;
 use super::settings::SettingsStore;
 use super::watched::Watched;
 use crate::bus::Bus;
@@ -25,6 +25,8 @@ use crate::{now, sources};
 
 /// Minimum time between the starts of memory scans.
 const MEMSCAN_GAP: f64 = 10.0;
+/// A read that found no complete inventory is tried once more after this long.
+const RETRY: Duration = Duration::from_secs(10);
 /// The progress shown moves in steps of this much.
 const PROGRESS_STEP: f64 = 0.02;
 
@@ -109,12 +111,6 @@ pub struct MemscanService {
     stop: CancellationToken,
 }
 
-/// Runs blocking work (reading another process, parsing a multi-megabyte capture, the account
-/// files) on the blocking pool.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> anyhow::Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("{e}"))
-}
-
 impl MemscanService {
     pub fn new(
         settings: Arc<SettingsStore>,
@@ -151,8 +147,9 @@ impl MemscanService {
 
     /// Reads the inventory after `delay`, if the scan is switched on and allowed. The game only
     /// holds the whole inventory text for a while after a sync, so this runs on events (login,
-    /// mission end), never on a timer; `retries` more attempts follow when it is not there yet.
-    pub fn schedule(self: &Arc<Self>, delay: Duration, retries: u8) {
+    /// loading screens), never on a timer; with `retry` one more attempt follows when it is not
+    /// there yet.
+    pub fn schedule(self: &Arc<Self>, delay: Duration, retry: bool) {
         if !self.settings.get().memory_scan_enabled || memscan::availability().is_err() {
             return;
         }
@@ -190,11 +187,11 @@ impl MemscanService {
                     _ = tokio::time::sleep(Duration::from_secs(1)) => {}
                 }
             };
-            me.scan_now(pid, retries).await;
+            me.scan_now(pid, retry).await;
         });
     }
 
-    async fn scan_now(self: &Arc<Self>, pid: Option<u32>, retries: u8) {
+    async fn scan_now(self: &Arc<Self>, pid: Option<u32>, retry: bool) {
         let me = Arc::clone(self);
         // A panic in the read (a bug) is caught here: the status would otherwise stay "scanning"
         // for good, and every scan scheduled after it would wait for that one forever.
@@ -213,7 +210,7 @@ impl MemscanService {
             Ok(result) => result,
             Err(_) => Err(ScanError::Io("the read hit a bug (see the app's log); nothing was changed".into())),
         };
-        let retry = match result {
+        let again = match result {
             Ok((captures, info)) => {
                 let me = Arc::clone(self);
                 blocking(move || me.apply_capture(captures, info.seconds)).await.unwrap_or_else(|_| {
@@ -238,8 +235,8 @@ impl MemscanService {
                 matches!(e, ScanError::NotFound { .. })
             }
         };
-        if retry && retries > 0 {
-            self.schedule(Duration::from_secs(if retries > 1 { 10 } else { 30 }), retries - 1);
+        if again && retry {
+            self.schedule(RETRY, false);
         }
     }
 
@@ -274,7 +271,7 @@ impl MemscanService {
             (None, None) => {
                 let whose = choice.held_by.map_or_else(|| "another account's".to_string(), |n| format!("{n}'s"));
                 return self.capture_held_back(format!(
-                    "The game still holds {whose} inventory; {game_name}'s is read after the next mission."
+                    "The game still holds {whose} inventory; {game_name}'s is read at the next loading screen."
                 ));
             }
         };
@@ -309,49 +306,14 @@ impl MemscanService {
         false
     }
 
-    /// The scan was switched on or off. On: read right away, even after a refusal (the system
-    /// may allow it now).
-    pub fn switched(self: &Arc<Self>, on: bool) {
-        if !on {
-            return;
-        }
-        {
-            let mut st = self.status.write();
+    /// The scan was switched on or off. On: the next login or loading screen reads, even after a
+    /// refusal (the system may allow it now). Nothing is read right away.
+    pub fn switched(&self, on: bool) {
+        let mut st = self.status.write();
+        st.next = None;
+        if on {
             st.denied_pid = None;
-            st.last_attempt = f64::NEG_INFINITY;
         }
-        let me = Arc::clone(self);
-        self.tasks.spawn(async move {
-            if blocking(Self::game_pid).await.ok().flatten().is_some() {
-                me.schedule(Duration::from_secs(3), 1);
-            }
-        });
-    }
-
-    /// At startup: the game may already be running and synced.
-    pub fn at_startup(self: &Arc<Self>) {
-        if !self.settings.get().memory_scan_enabled {
-            return;
-        }
-        let me = Arc::clone(self);
-        self.tasks.spawn(async move {
-            if blocking(Self::game_pid).await.ok().flatten().is_some() {
-                me.schedule(Duration::from_secs(20), 1);
-            }
-        });
-    }
-
-    /// The log has been read back: if the game runs, its inventory may be in memory.
-    pub fn after_replay(self: &Arc<Self>) {
-        if !self.settings.get().memory_scan_enabled {
-            return;
-        }
-        let me = Arc::clone(self);
-        self.tasks.spawn(async move {
-            if blocking(Self::game_pid).await.ok().flatten().is_some() {
-                me.schedule(Duration::from_secs(3), 2);
-            }
-        });
     }
 }
 

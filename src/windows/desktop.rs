@@ -21,7 +21,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::run_return::EventLoopExtRunReturn;
 use tao::window::{Window, WindowBuilder};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use wry::{NewWindowResponse, WebContext, WebViewBuilder};
+use wry::{MemoryUsageLevel, NewWindowResponse, WebContext, WebViewBuilder, WebViewExtWindows};
 
 use crate::app::App;
 use crate::compositor;
@@ -45,7 +45,7 @@ pub fn process_setup() {
     // SAFETY: these only change settings of this process, before any window exists.
     unsafe {
         // The exe is a GUI program (no console window when started from the desktop), so
-        // `warframeproject trigger` in a terminal would print nothing without this. Output
+        // `warframe-farming-tracker trigger` in a terminal would print nothing without this. Output
         // that is already redirected (to a file or pipe) is left where it goes.
         let out = GetStdHandle(STD_OUTPUT_HANDLE);
         if out.is_null() || out == INVALID_HANDLE_VALUE {
@@ -57,10 +57,13 @@ pub fn process_setup() {
     }
 }
 
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
 /// An error shown in a message box: started from the desktop, there is no terminal to read.
 pub fn error_box(text: &str) {
-    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    let (text, title) = (wide(text), wide("warframeproject"));
+    let (text, title) = (wide(text), wide("Warframe Farming Tracker"));
     // SAFETY: both strings are NUL-terminated and outlive the call.
     unsafe {
         MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
@@ -74,8 +77,7 @@ pub fn open_url(url: &str) {
     }
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let op: Vec<u16> = "open\0".encode_utf16().collect();
-    let target: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
+    let (op, target) = (wide("open"), wide(url));
     // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call; `url` has been
     // restricted to http(s) so ShellExecuteW hands it to the browser, never a local or UNC path.
     unsafe {
@@ -156,7 +158,7 @@ impl overlay::Presenter for Overlay {
 type Overlays = overlay::Overlays<Overlay>;
 
 fn next_deadline(o: &Overlays) -> Option<Instant> {
-    [o.strip.hide_at.get(), o.riven.hide_at.get()].into_iter().flatten().min()
+    [o.strip.hide_at.get(), o.riven.hide_at.get(), o.relics.hide_at.get(), o.next_tick()].into_iter().flatten().min()
 }
 
 /// The game's window (screen pixels) and the desktop's scale; the primary monitor when the game
@@ -186,7 +188,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
     })?;
 
     let window = WindowBuilder::new()
-        .with_title("warframeproject")
+        .with_title("Warframe Farming Tracker")
         .with_inner_size(LogicalSize::new(1320.0, 860.0))
         .with_min_inner_size(LogicalSize::new(900.0, 600.0))
         .build(&event_loop)?;
@@ -196,7 +198,7 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
     let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(url)
         // The page's own background (#1a1d20), so nothing flashes white while it loads.
-        .with_background_color((26, 29, 32, 255))
+        .with_background_color((12, 17, 32, 255))
         .with_devtools(debug)
         // Links the UI opens in a new tab (warframe.market pages) belong in the browser.
         .with_new_window_req_handler(|uri, _| {
@@ -210,13 +212,20 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
 
     let mut tray = tray::Tray::new(Arc::clone(&state), state.settings().minimize_to_tray, true);
     let mut visible = true;
+    // Whether the page runs: not while the window is in the tray or minimized.
+    let mut awake = true;
 
     // Made on this thread, so tao's loop hands them their messages.
+    let board_state = Arc::clone(&state);
     let overlays = Overlays {
         strip: Overlay::new(Arc::clone(&state))?,
         riven: Overlay::new(Arc::clone(&state))?,
+        relics: Overlay::new(Arc::clone(&state))?,
         state,
         screen: Box::new(screen),
+        pinned: Overlay::new(Arc::clone(&board_state))?,
+        away: compositor::game_in_background,
+        board: overlay::Board::default(),
     };
 
     // `run_return` hands control back to `main` when the loop ends, which then shuts the engine
@@ -258,8 +267,11 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
                 UiEvent::TrayEnabled(enabled) => tray.set_enabled(enabled, visible),
                 UiEvent::Rewards { result, fresh } => overlays.show_rewards(&result, fresh),
                 UiEvent::HideRewards => overlays.hide_rewards(),
-                UiEvent::Riven { result, fresh } => overlays.show_riven(&result, fresh),
+                UiEvent::Riven { result, fresh, stay } => overlays.show_riven(&result, fresh, stay),
+                UiEvent::HideRiven => overlays.hide_riven(),
+                UiEvent::Relics(advice) => overlays.show_relics(advice.as_deref()),
                 UiEvent::TestOverlay => overlays.show_test(),
+                UiEvent::Pinned(list) => overlays.show_pinned(list),
                 UiEvent::HideForCapture(ack) => {
                     overlays.hide_all();
                     let _ = ack.send(());
@@ -271,9 +283,21 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
             },
             _ => {}
         }
+        // The page is told, so that it stops working behind the game (`app.svelte.ts`).
+        if awake != (visible && !window.is_minimized()) {
+            awake = !awake;
+            let _ = webview.set_visible(awake);
+            let _ =
+                webview.set_memory_usage_level(if awake { MemoryUsageLevel::Normal } else { MemoryUsageLevel::Low });
+            if awake {
+                let _ = webview.focus();
+            }
+        }
         let now = Instant::now();
         overlays.strip.expire(now);
         overlays.riven.expire(now);
+        overlays.relics.expire(now);
+        overlays.tick(now);
         if !matches!(*flow, ControlFlow::ExitWithCode(_)) {
             *flow = next_deadline(&overlays).map_or(ControlFlow::Wait, ControlFlow::WaitUntil);
         }

@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::UserError;
 
+/// The folder the app keeps its files in. This is the name it had before it became Warframe Farming
+/// Tracker: changing it would leave behind the settings and data people already have.
 pub const APP: &str = "warframeproject";
-/// How the app names itself to every server it asks: the version and where it comes from, as
-/// well-behaved tools do (the same on Linux and Windows).
-pub const USER_AGENT: &str =
-    concat!("warframeproject/", env!("CARGO_PKG_VERSION"), " (+https://github.com/Diskutabell/Warframe-App)");
+/// How the app names itself to every server it asks (the same on Linux and Windows).
+pub const USER_AGENT: &str = concat!("warframe-farming-tracker/", env!("CARGO_PKG_VERSION"));
 
 pub struct Dirs {
     pub config: PathBuf,
@@ -132,6 +132,16 @@ pub enum PanelPosition {
     Above,
 }
 
+/// Which edge of the game a panel (the farming board, the relic list) sits at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "kebab-case")]
+pub enum PinnedSide {
+    #[default]
+    Right,
+    Left,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
 #[serde(default)]
@@ -147,13 +157,23 @@ pub struct Settings {
     pub hotkey_riven: String,
     /// Global hotkey to show or hide the main window (especially when minimized to the tray).
     pub hotkey_window: String,
+    /// Shows or hides the farming board over the game.
+    pub hotkey_pinned: String,
+    /// Shows or hides the held relics worth most over the relic selection screen.
+    pub hotkey_relics: String,
     /// Closing the window hides it to the system tray (Quickshell / status bar / Windows tray)
     /// instead of quitting the app.
     pub minimize_to_tray: bool,
     pub riven_overlay_enabled: bool,
     pub riven_overlay_seconds: u32,
-    /// Last resort; read-only, off by default. When on, the inventory is read automatically after
-    /// login and after each mission (see `State::schedule_memscan`).
+    /// On the riven cycling screen, grade the card by itself and compare every new roll.
+    pub riven_overlay_auto: bool,
+    /// When the game asks for a relic, list the held ones worth most at its side.
+    pub relic_overlay_enabled: bool,
+    /// The edge of the game that list sits at.
+    pub relic_side: PinnedSide,
+    /// Last resort; read-only, off by default. When on, the inventory is read automatically at
+    /// a login and at loading screens (see `services::memscan`).
     pub memory_scan_enabled: bool,
     pub ocr_enabled: bool,
     pub screenshot_tool: ScreenshotTool,
@@ -171,6 +191,8 @@ pub struct Settings {
     /// The longest the price panels stay up; they go with the reward screen, usually sooner.
     pub overlay_seconds: u32,
     pub overlay_position: PanelPosition,
+    /// The edge of the game the farming board sits at.
+    pub pinned_side: PinnedSide,
     pub overlay_backend: OverlayBackend,
     /// Bulk prices; reward-screen prices refresh after 15 min regardless.
     pub price_cache_minutes: u32,
@@ -188,9 +210,14 @@ impl Default for Settings {
             hotkey_rewards: "F9".into(),
             hotkey_riven: "F10".into(),
             hotkey_window: "F8".into(),
+            hotkey_pinned: "ctrl + F7".into(),
+            hotkey_relics: "ctrl + F9".into(),
             minimize_to_tray: false,
             riven_overlay_enabled: true,
             riven_overlay_seconds: 20,
+            riven_overlay_auto: true,
+            relic_overlay_enabled: true,
+            relic_side: PinnedSide::Right,
             memory_scan_enabled: false,
             ocr_enabled: true,
             screenshot_tool: ScreenshotTool::Auto,
@@ -202,6 +229,7 @@ impl Default for Settings {
             overlay_enabled: true,
             overlay_seconds: 15,
             overlay_position: PanelPosition::Below,
+            pinned_side: PinnedSide::Right,
             overlay_backend: OverlayBackend::Auto,
             price_cache_minutes: 360,
         }

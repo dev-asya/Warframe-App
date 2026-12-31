@@ -1,10 +1,9 @@
 <!-- Settings: where the data comes from, and how the app behaves. Every control saves on change;
      a refused value is put back. -->
 <script lang="ts">
-  import Countdown from "../components/Countdown.svelte";
   import GameImg from "../components/GameImg.svelte";
-  import Modal from "../components/Modal.svelte";
   import Page from "../components/Page.svelte";
+  import ScanToggle from "../components/ScanToggle.svelte";
   import { act, pickJson } from "../lib/api";
   import { changed, poll } from "../lib/app.svelte";
   import { ago, fmt, rankText } from "../lib/format";
@@ -28,17 +27,13 @@
   /** Saves one setting; the page's copy follows only once the engine took it. */
   async function save(k: Key, v: unknown, put: (old: unknown) => void) {
     const s = page.data!;
-    if (k === "memory_scan_enabled" && v && !(await askRisk())) {
-      put(s[k]);
-      return;
-    }
     if (!(await act("settings", { [k]: v }))) {
       put(s[k]);
       return;
     }
     (s as Record<Key, unknown>)[k] = v;
     toast("Saved");
-    if (k === "memory_scan_enabled" || k === "minimize_to_tray") await poll();
+    if (k === "minimize_to_tray") await poll();
   }
   function onToggle(k: Key) {
     return (e: Event) => {
@@ -56,14 +51,6 @@
       }
       save(k, numeric ? n : el.value.trim(), (old) => (el.value = String(old)));
     };
-  }
-
-  // Switching the memory scan on goes through this warning first: it can cost the account.
-  let risk = $state<{ resolve: (yes: boolean) => void; agreed: boolean } | null>(null);
-  const askRisk = () => new Promise<boolean>((resolve) => (risk = { resolve, agreed: false }));
-  function answerRisk(yes: boolean) {
-    risk?.resolve(yes);
-    risk = null;
   }
 
   async function installKeys() {
@@ -148,7 +135,7 @@
             <div class="row" style="margin-top:8px"><input type="text" class="acc-id" placeholder="Account id (24 characters, 0-9 a-f)" spellcheck="false" style="width:300px" bind:value={linkIds[""]} />
               <button onclick={() => link(linkIds[""] ?? "", null)}>Link</button></div>
           {:else}
-            <p class="muted" style="margin:0 0 10px;font-size:13.5px">Every account that logs in on this machine gets its own profile, inventory, counts and pins. The window follows the game: when it logs in to an account, that account is shown. Switch with the account button at the top of the sidebar.</p>
+            <p class="muted" style="margin:0 0 10px;font-size:13.5px">Every account that logs in on this machine gets its own profile, inventory, counts and pins. The window follows the game: when it logs in to an account, that account is shown. Switch with the account button at the top right.</p>
             <div class="acct-list">
               {#each S.accounts as a (a.key)}
                 <div class="acct-row" class:on={a.active}>
@@ -197,19 +184,10 @@
 
         <div class="card" id="sec-memscan"><div class="card-head"><h2>Memory scan</h2></div>
           {#if m.state === "absent"}
-            <p class="muted" style="margin:0">{m.detail || "This build of warframeproject was made without the memory scan."}</p>
+            <p class="muted" style="margin:0">{m.detail || "This build of Warframe Farming Tracker was made without the memory scan."}</p>
           {:else}
-            <p class="muted" style="margin:0 0 6px">Reads the inventory the game has already downloaded (parts, relics, currencies, the foundry) straight from its memory, read-only, and keeps nothing else. It runs by itself after you log in and after each mission, because that is when the game holds the whole inventory. Nothing is sent anywhere. Third-party tools are used at your own risk.</p>
-            {@render toggle(s, "memory_scan_enabled", "Read the inventory from game memory", "Off by default.")}
-            <div class="memscan-box">
-              {#if m.state === "off"}{@render dot("")}<span>Off.</span>
-              {:else if m.state === "unavailable"}{@render dot("warn")}<span>{m.detail || "Not possible on this system."}</span>
-              {:else if m.state === "idle"}{@render dot("")}<span>{m.detail || "Waiting for the game."}{#if m.next}{" "}Next read in <Countdown until={m.next} done="a moment" />.{/if}</span>
-              {:else if m.state === "scanning"}{@render dot("gold")}<span>Reading… {Math.round(m.progress * 100)}%</span>
-              {:else if m.state === "ok"}{@render dot("on")}<span>{#if m.last}Last read {ago(m.last.t)}: {fmt(m.last.stacks)} stacks in {m.last.seconds}s.{/if}{m.detail ? ` ${m.detail}` : ""}{#if m.next}{" "}Next read in <Countdown until={m.next} done="a moment" />.{/if}</span>
-              {:else if m.state === "error"}{@render dot("warn")}<span><span class="warn-text">{m.detail || "Failed."}</span>{#if m.next}{" "}Next read in <Countdown until={m.next} done="a moment" />.{/if}</span>
-              {:else}{@render dot("")}<span>{m.state}</span>{/if}
-            </div>
+            <p class="muted" style="margin:0 0 6px">Reads the inventory the game has already downloaded (parts, relics, currencies, the foundry) straight from its memory, read-only, and keeps nothing else. It runs only when you log in and at loading screens, because that is when the game holds the whole inventory. Nothing is sent anywhere. Third-party tools are used at your own risk.</p>
+            <ScanToggle />
           {/if}
         </div>
 
@@ -222,13 +200,17 @@
           {@render toggle(s, "notify", "Every reward screen", "The overlay already shows the prices; this adds a desktop notification.")}
         </div>
 
-        <div class="card" id="sec-overlays"><div class="card-head"><h2>Reward screen and riven overlays</h2></div>
+        <div class="card" id="sec-overlays"><div class="card-head"><h2>Overlays</h2></div>
           {@render toggle(s, "ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
           {@render toggle(s, "overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
           {@render select(s, "overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}
           {@render number(s, "overlay_seconds", "Take the prices down at the latest after", "Seconds. They normally go with the reward screen.", 3, 120)}
-          {@render toggle(s, "riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
-          {@render number(s, "riven_overlay_seconds", "Hide the riven panel after", "Seconds.", 3, 300)}
+          {@render toggle(s, "riven_overlay_enabled", "Show riven grades over the game", "A panel beside the card, on the cycling screen or after a riven scan with the hotkey.")}
+          {@render toggle(s, "riven_overlay_auto", "Grade rivens while you cycle them", "On the cycling screen the panel comes up by itself and compares each new roll with the one before. The game's log can report the screen a few seconds late; the hotkey starts it at once.")}
+          {@render number(s, "riven_overlay_seconds", "Hide the riven panel after", "Seconds. On the cycling screen it stays until the card is gone.", 3, 300)}
+          {@render toggle(s, "relic_overlay_enabled", "Recommend relics when the game asks for one", "Before a fissure and between its rounds, lists the relics you hold for its tier by the platinum and ducats one opening gives on average. Needs an inventory. The game's log can report the screen a few seconds late; the hotkey starts it at once.")}
+          {@render select(s, "relic_side", "Recommended relics", "The farming board gives way while they are up on its side.", [["right", "At the right edge"], ["left", "At the left edge"]])}
+          {@render select(s, "pinned_side", "Farming board over the game", "What your tasks still miss, put up and taken down with the hotkey below or from the Farming page.", [["right", "At the right edge"], ["left", "At the left edge"]])}
           {#if linux}
             {@render select(s, "overlay_backend", "Keep overlays above the game with", "Takes effect after a restart.", [["auto", "Automatic"], ["layer-shell", "Layer shell (Hyprland, Sway, KDE)"], ["x11", "X11 window (GNOME, X11 sessions)"]])}
             {@render select(s, "screenshot_tool", "Screenshot tool", "", [["auto", "Automatic" + (tools.screenshot ? ` (${tools.screenshot})` : "")], ["grim", "grim (Hyprland, Sway)"], ["spectacle", "Spectacle (KDE)"], ["gnome-screenshot", "GNOME Screenshot"], ["maim", "maim (X11)"], ["scrot", "scrot (X11)"], ["import", "ImageMagick import (X11)"]])}
@@ -245,6 +227,8 @@
           {@render text(s, "hotkey_window", "Show or hide the window", "Toggles the window between the tray and your screen. Clear to disable.", "")}
           {@render text(s, "hotkey_rewards", "Read the reward screen", "", "")}
           {@render text(s, "hotkey_riven", "Grade the riven on screen", "", "")}
+          {@render text(s, "hotkey_relics", "Show or hide the recommended relics", "For the relic selection screen. Clear to disable.", "")}
+          {@render text(s, "hotkey_pinned", "Show or hide the farming board over the game", "Clear to disable.", "")}
           <div class="row" style="margin-top:12px"><button onclick={installKeys}>{linux ? "Install hotkeys" : "Register hotkeys"}</button><span class="muted" style="font-size:13px">{keys.data?.note ?? ""}</span></div>
           <pre class="lines">{(keys.data?.lines ?? []).join("\n")}</pre>
         </div>
@@ -261,26 +245,8 @@
 
         <div class="row"><button disabled={reloading} onclick={reload}>Re-download game data</button>
           {#if S.desktop}<button class="ghost" onclick={() => act("quit")}>Quit app</button>{/if}
-          <span class="faint" style="font-size:13px">warframeproject {S.version}</span></div>
+          <span class="faint" style="font-size:13px">Warframe Farming Tracker {S.version}</span></div>
       </div>
     </div>
   {/snippet}
 </Page>
-
-{#if risk}
-  <Modal label="Read this before you turn it on" onclose={() => answerRisk(false)}>
-    <div class="modal-head"><div class="grow"><h2>Read this before you turn it on</h2></div></div>
-    <div class="modal-notes">
-      <p><b>Memory scanning is a big risk.</b> Only turn it on if you know what you are doing: it may lead to a
-        <b>permanent suspension of your Warframe account</b>, and of any account you make after it.</p>
-      <p><b>This is a real warning.</b> It can happen to you.</p>
-      {#if S.os === "windows"}<p>On Windows the read means opening the game with read rights, which the game can see.</p>{/if}
-      <p>Digital Extremes' EULA forbids third-party programs that collect information about the game. You use this
-        entirely at your own risk; nobody can get a suspended account back for you.</p>
-      <label class="row" style="gap:8px;margin:12px 0 4px;cursor:pointer"><input type="checkbox" bind:checked={risk.agreed} />
-        <span>I have read and understand the risks</span></label>
-    </div>
-    <div class="modal-foot"><button type="button" onclick={() => answerRisk(false)}>Cancel</button>
-      <button type="button" class="primary" disabled={!risk.agreed} onclick={() => answerRisk(true)}>Turn it on</button></div>
-  </Modal>
-{/if}

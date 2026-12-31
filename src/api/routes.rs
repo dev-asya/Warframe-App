@@ -31,12 +31,50 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
         .route("/api/find", get(find))
         .route("/api/find-task", get(find_task))
         .route("/api/tasks", get(|s: State<Engine>| view(s, |e| Ok(crate::tasks::board(&e.accounts.view())))))
+        .route(
+            "/api/tasks/suggestions",
+            get(|s: State<Engine>| view(s, |e| Ok(crate::suggestions::suggest(&e.accounts.view())))),
+        )
+        .route(
+            "/api/tasks/materials",
+            get(|s: State<Engine>| view(s, |e| Ok(crate::tasks::totals(&e.accounts.view())))),
+        )
         .route("/api/task", get(task))
+        .route("/api/builds", get(|s: State<Engine>| view(s, |e| Ok(crate::builds::list(&e.accounts.view())))))
+        .route(
+            "/api/builds/read",
+            post(|s: State<Engine>, Typed(b): Typed<crate::builds::PastedBuild>| {
+                view(s, move |e| crate::builds::read(&e.accounts.view(), &b).map_err(|why| UserError::new(why).into()))
+            }),
+        )
+        .route(
+            "/api/builds/save",
+            post(|s: State<Engine>, Typed(b): Typed<crate::builds::SaveBuild>| {
+                change(s, move |e| e.accounts.save_build(b))
+            }),
+        )
+        .route(
+            "/api/builds/link",
+            post(|s: State<Engine>, Typed(b): Typed<BuildLink>| {
+                change(s, move |e| e.accounts.link_build(&b.id, &b.url))
+            }),
+        )
+        .route(
+            "/api/builds/farm",
+            post(|s: State<Engine>, Typed(b): Typed<BuildId>| change(s, move |e| e.accounts.farm_build(&b.id))),
+        )
+        .route("/api/helminth", get(|s: State<Engine>| view(s, |e| Ok(crate::helminth::page(&e.accounts.view())))))
+        .route(
+            "/api/helminth/fed",
+            post(|s: State<Engine>, Typed(b): Typed<SetFed>| change(s, move |e| e.accounts.set_fed(&b.uid, b.fed))),
+        )
         .route("/api/tasks/relics", get(|State(e): State<Engine>| async move { answer(e.relic_runs().await) }))
         .route("/api/item", get(item))
         .route("/api/history", get(|s: State<Engine>| view(s, |e| Ok(e.history()))))
+        .route("/api/timeline", get(|s: State<Engine>| view(s, |e| e.accounts.timeline())))
         .route("/api/riven", get(riven_table))
         .route("/api/rivens", get(|State(e): State<Engine>| async move { answer(e.rivens().await) }))
+        .route("/api/rivens/owned", get(|s: State<Engine>| view(s, |e| Ok(e.owned_rivens()))))
         .route("/api/fissures", get(|State(e): State<Engine>| async move { answer(e.fissures().await) }))
         .route("/api/standing", get(|State(e): State<Engine>| async move { answer(e.standing().await) }))
         .route("/api/syndicate", get(syndicate))
@@ -92,6 +130,19 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
                 change(s, move |e| e.accounts.import_inventory(&b, "imported file").map(|_| ()))
             }),
         )
+        // AlecaFrame's statistics export: what it holds, then the import itself.
+        .route(
+            "/api/timeline/read",
+            post(|s: State<Engine>, JsonBody(b): Import| view(s, move |e| e.accounts.preview_history(&b))),
+        )
+        .route(
+            "/api/timeline/import",
+            post(|s: State<Engine>, JsonBody(b): Import| change(s, move |e| e.accounts.import_history(&b))),
+        )
+        .route(
+            "/api/timeline/remove-import",
+            post(|s: State<Engine>, _: Body| change(s, |e| e.accounts.remove_history_import())),
+        )
         .route(
             "/api/inventory/clear",
             post(|s: State<Engine>, _: Body| {
@@ -114,6 +165,10 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
             }),
         )
         .route("/api/manual/task", post(manual_task))
+        .route(
+            "/api/builds/remove",
+            post(|s: State<Engine>, Typed(b): Typed<BuildId>| change(s, move |e| e.accounts.remove_build(&b.id))),
+        )
         .route(
             "/api/history/pick",
             post(|s: State<Engine>, Typed(b): Typed<Pick>| {
@@ -145,6 +200,12 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
         .route(
             "/api/riven/grade",
             post(|s: State<Engine>, Typed(b): Typed<crate::app::GradeRequest>| view(s, move |e| e.grade_riven(&b))),
+        )
+        .route(
+            "/api/riven/listings",
+            post(|State(e): State<Engine>, Typed(b): Typed<crate::app::ListingsRequest>| async move {
+                answer(e.riven_listings(&b).await)
+            }),
         )
         .route(
             "/api/window/show",
@@ -182,6 +243,8 @@ pub fn api(engine: Engine, stop: CancellationToken) -> Router<Engine> {
                 })
             }),
         )
+        .route("/api/relics/toggle", post(|s: State<Engine>, _: Body| change(s, |e| e.toggle_relics())))
+        .route("/api/pinned/toggle", post(|s: State<Engine>, _: Body| change(s, |e| e.toggle_pinned())))
         .route("/api/overlay/test", post(|s: State<Engine>, _: Body| change(s, |e| e.test_overlay())))
         .route("/api/hotkeys/register", post(|s: State<Engine>, _: Body| view(s, |e| e.install_hotkeys())))
         .route("/api/data/reload", post(|State(e): State<Engine>, _: Body| async move { done(e.reload_data().await) }))
@@ -369,6 +432,20 @@ pub struct ByUid {
     pub uid: String,
 }
 
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct BuildId {
+    pub id: String,
+}
+
+/// The Overframe page of a build; empty for none.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct BuildLink {
+    pub id: String,
+    pub url: String,
+}
+
 /// A count set by hand; null removes it.
 #[derive(Deserialize, TS)]
 #[ts(export)]
@@ -390,6 +467,14 @@ pub struct SetPinned {
 pub struct SetMastered {
     pub uid: String,
     pub mastered: bool,
+}
+
+/// A Warframe ticked as fed to Helminth, or not.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct SetFed {
+    pub uid: String,
+    pub fed: bool,
 }
 
 /// Which reward of a screen in the history was picked; a null name undoes the pick.

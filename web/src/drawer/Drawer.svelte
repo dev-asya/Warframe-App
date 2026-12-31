@@ -14,6 +14,7 @@
   <aside class="drawer" aria-label="Details">
     {#key key}
       {#if key.startsWith("syndicate:")}<Syndicate tag={key.slice("syndicate:".length)} />
+      {:else if key.startsWith("task:syndicate:")}<Syndicate tag={key.slice("task:syndicate:".length)} />
       {:else if key.startsWith("task:")}<Task uid={key.slice("task:".length)} />
       {:else}<Details {key} />{/if}
     {/key}

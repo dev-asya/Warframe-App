@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::Value;
@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::catalog::CatalogStore;
-use super::lock;
 use super::settings::SettingsStore;
 use super::watched::Watched;
+use super::{blocking, lock};
 use crate::accounts::{self, Account, Evidence};
 use crate::bus::{Bus, Topic};
 use crate::db::Db;
@@ -30,6 +30,7 @@ use crate::market::Market;
 use crate::memscan;
 use crate::notifier;
 use crate::sources::{self, Delta, Inventory, Profile};
+use crate::timeline::{self, Export, ExportPreview, ImportedView, Snapshot, TimelineView};
 use crate::views::View;
 use crate::{UserError, net, now, tasks};
 
@@ -333,9 +334,31 @@ fn restored(times: accounts::ProfileTimes, now: f64) -> accounts::ProfileTimes {
     }
 }
 
-/// Runs file work (the accounts' JSON files) on the blocking pool from async code.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("an account task failed: {e}"))
+/// Puts mods and arcanes on the board, each with how many copies; one already there asks for the
+/// larger of both. Its default is already the most a build can take.
+fn want(m: &mut accounts::Manual, wanted: Vec<(String, Option<i64>)>) {
+    for (uid, copies) in wanted {
+        match m.tasks.iter_mut().find(|t| t.uid == uid) {
+            Some(t) => t.target = t.target.max(copies.filter(|_| t.target.is_some())),
+            None => m.tasks.push(accounts::Task { uid, target: copies, added: now() }),
+        }
+    }
+}
+
+fn record(db: &Db, key: &str, day: &Snapshot) {
+    if let Err(e) = db.record_day(key, day) {
+        eprintln!("could not add to the account's history: {e:#}");
+    }
+}
+
+/// Adds the inventory and the profile an account has to its history.
+fn record_reads(db: &Db, acc: &Account) {
+    if let Some(inv) = &acc.inventory {
+        record(db, &acc.key, &Snapshot::of_inventory(inv));
+    }
+    if let Some(prof) = acc.profile.as_ref().filter(|p| p.mastery_rank.is_some()) {
+        record(db, &acc.key, &Snapshot::of_profile(prof));
+    }
 }
 
 impl AccountService {
@@ -368,6 +391,10 @@ impl AccountService {
         }
         for note in notes {
             data.push_event(note, "info");
+        }
+        // What was read before the app kept a history is its first day.
+        for acc in &data.accounts {
+            record_reads(&db, acc);
         }
         Ok(Arc::new(AccountService {
             data: Watched::new(data, bus),
@@ -977,6 +1004,9 @@ impl AccountService {
             if let Err(e) = self.db.save_profile(&target, &prof) {
                 eprintln!("could not save the profile: {e:#}");
             }
+            if prof.mastery_rank.is_some() {
+                record(&self.db, &target, &Snapshot::of_profile(&prof));
+            }
         }
         let name = d.name_of(&target);
         d.push_event(format!("Profile updated: {name}, {} items with mastery XP", prof.xp.len()), "info");
@@ -1015,6 +1045,7 @@ impl AccountService {
             }
             acc.deltas.retain(|c| c.t > as_of);
             acc.inventory = Some(Arc::clone(&inv));
+            record(&self.db, key, &Snapshot::of_inventory(&inv));
         }
         let equipment: i64 = inv.equipment.values().map(|e| e.count).sum();
         let source = inv.source.clone().unwrap_or_default();
@@ -1101,7 +1132,97 @@ impl AccountService {
     /// The sync time and section count of an account's inventory, to tell a capture of the same
     /// sync from a new one.
     pub fn inventory_sync(&self, key: &str) -> Option<(Option<f64>, usize)> {
-        self.data.read().get(key).and_then(|a| a.inventory.as_ref().map(|i| (i.synced_at, i.sections)))
+        // One saved before rivens were kept misses them: the same sync has something new for it.
+        let whole = |i: &&Arc<Inventory>| i.upgrades.is_none() || i.rivens.is_some();
+        self.data.read().get(key).and_then(|a| a.inventory.as_ref().filter(whole).map(|i| (i.synced_at, i.sections)))
+    }
+
+    // ------------------------------------------------------------ history
+
+    /// How the account shown changed over time.
+    pub fn timeline(&self) -> Result<TimelineView> {
+        let Some(key) = self.active_key() else {
+            return Ok(TimelineView { days: Vec::new(), trades: Vec::new(), imported: None, own: 0 });
+        };
+        let (own, past) = self.db.account_days(&key)?;
+        let trades = self.view_of(Some(&key)).trades(self.db.account_trades(&key)?);
+        let imported = self.db.history_import(&key)?.map(|i| ImportedView {
+            at: i.at,
+            through: i.through,
+            days: past.len(),
+            trades: trades.len(),
+        });
+        let days = timeline::merge(&own, &past, &self.db.reward_times(&key)?);
+        Ok(TimelineView { days, trades, imported, own: own.len() })
+    }
+
+    /// Reads an AlecaFrame export for the account `key`. Refused when that AlecaFrame user's
+    /// history already belongs to another account here.
+    fn read_history(&self, key: Option<&str>, data: &Value) -> Result<Export> {
+        let export = timeline::read_alecaframe(data)?;
+        let owner = export.user.as_deref().map(|u| self.db.history_import_owner(u)).transpose()?.flatten();
+        if let Some(other) = owner.filter(|o| Some(o.as_str()) != key) {
+            let other = self.data.read().name_of(&other);
+            return Err(UserError::new(format!(
+                "This AlecaFrame user's history is already in {other}'s. Switch to {other} to add to it, or remove it there first."
+            ))
+            .into());
+        }
+        Ok(export)
+    }
+
+    /// What an AlecaFrame export holds, for the user to confirm before it is imported.
+    pub fn preview_history(&self, data: &Value) -> Result<ExportPreview> {
+        let (key, name, rank) = {
+            let d = self.data.read();
+            let acc = d.active();
+            (
+                acc.map(|a| a.key.clone()),
+                acc.map_or_else(|| "Account 1".to_string(), |a| a.name.clone()),
+                acc.and_then(|a| a.mastery_rank_max().or_else(|| a.mastery_rank())),
+            )
+        };
+        let export = self.read_history(key.as_deref(), data)?;
+        let before = key.as_deref().map(|k| self.db.history_import(k)).transpose()?.flatten();
+        Ok(ExportPreview {
+            warning: export.doubt(rank, &name),
+            account: name,
+            days: export.days.len(),
+            trades: export.trades.len(),
+            from: export.first(),
+            until: export.last(),
+            skipped: export.skipped,
+            replaces: before.is_some_and(|b| b.user != export.user),
+        })
+    }
+
+    /// Adds an AlecaFrame export to the history of the account shown.
+    pub fn import_history(&self, data: &Value) -> Result<()> {
+        let export = self.read_history(self.active_key().as_deref(), data)?;
+        let key = {
+            let mut d = self.data.write();
+            let key = d.active_or_new();
+            d.save(&self.db);
+            key
+        };
+        self.db.import_history(&key, &export, now())?;
+        let mut d = self.data.write();
+        let name = d.name_of(&key);
+        d.push_event(
+            format!("{name}'s AlecaFrame history imported: {} days, {} trades", export.days.len(), export.trades.len()),
+            "info",
+        );
+        drop(d);
+        self.bus.signal(Topic::History);
+        Ok(())
+    }
+
+    /// Takes the AlecaFrame import out of the history of the account shown.
+    pub fn remove_history_import(&self) -> Result<()> {
+        let key = self.active_key().ok_or_else(|| UserError::new("No account to remove it from."))?;
+        self.db.remove_history_import(&key)?;
+        self.bus.signal(Topic::History);
+        Ok(())
     }
 
     // ------------------------------------------------------------ what the user sets by hand
@@ -1225,6 +1346,20 @@ impl AccountService {
         })
     }
 
+    /// Ticks a Warframe as fed to Helminth, or takes the tick back.
+    pub fn set_fed(&self, uid: &str, fed: bool) -> Result<()> {
+        if self.view().cat.helminth.frame(uid).is_none() {
+            return Err(UserError::new("Helminth does not take that.").into());
+        }
+        self.edit_manual(|m| {
+            if fed {
+                m.fed.insert(uid.to_string(), now());
+            } else {
+                m.fed.shift_remove(uid);
+            }
+        })
+    }
+
     pub fn set_pinned(&self, key: &str, pinned: bool) -> Result<()> {
         self.edit_manual(|m| {
             m.pinned.retain(|k| k != key);
@@ -1237,9 +1372,10 @@ impl AccountService {
     /// Puts a task on the board of the account shown, or takes it off.
     pub fn set_task(&self, uid: &str, on_board: bool) -> Result<()> {
         if on_board && tasks::thing(&self.view(), uid).is_none() {
-            return Err(
-                UserError::new("Only equipment, mods, arcanes and resources can go on the farming board.").into()
-            );
+            return Err(UserError::new(
+                "Only equipment, mods, arcanes, resources and syndicates can go on the farming board.",
+            )
+            .into());
         }
         self.edit_manual(|m| {
             if !on_board {
@@ -1261,6 +1397,57 @@ impl AccountService {
                 t.target = target;
             }
         })
+    }
+
+    /// Keeps a build, in place of one from the same page; with `farm` what it misses goes on the
+    /// board.
+    pub fn save_build(&self, save: crate::builds::SaveBuild) -> Result<()> {
+        let view = self.view();
+        let farm = save.farm;
+        let build = crate::builds::checked(&view, save, now()).map_err(UserError::new)?;
+        let url = build.url.clone();
+        let old = |b: &crate::builds::Build| url.is_some() && b.url == url;
+        if view.manual.builds.iter().filter(|b| !old(b)).count() >= crate::builds::MAX_BUILDS {
+            return Err(UserError::new("That is as many builds as the app keeps: remove one first.").into());
+        }
+        let wanted = if farm { crate::builds::wanted(&view, &build) } else { Vec::new() };
+        self.edit_manual(|m| {
+            m.builds.retain(|b| !old(b));
+            m.builds.push(build);
+            want(m, wanted);
+        })
+    }
+
+    /// Forgets a build. What it put on the farming board stays there.
+    pub fn remove_build(&self, id: &str) -> Result<()> {
+        self.edit_manual(|m| m.builds.retain(|b| b.id != id))
+    }
+
+    /// Sets the Overframe page of a build; nothing typed takes it off.
+    pub fn link_build(&self, id: &str, typed: &str) -> Result<()> {
+        let url = crate::builds::link(typed).map_err(UserError::new)?;
+        let view = self.view();
+        if !view.manual.builds.iter().any(|b| b.id == id) {
+            return Err(UserError::new("That build is not kept any more.").into());
+        }
+        // Importing a page again replaces the build that has its link, so only one can.
+        if let Some(other) = view.manual.builds.iter().find(|b| b.id != id && url.is_some() && b.url == url) {
+            return Err(UserError::new(format!("{} already has that link.", other.name)).into());
+        }
+        self.edit_manual(|m| {
+            for b in m.builds.iter_mut().filter(|b| b.id == id) {
+                b.url.clone_from(&url);
+            }
+        })
+    }
+
+    /// Puts what a build misses on the farming board.
+    pub fn farm_build(&self, id: &str) -> Result<()> {
+        let view = self.view();
+        let build = view.manual.builds.iter().find(|b| b.id == id);
+        let build = build.ok_or_else(|| UserError::new("That build is not kept any more."))?;
+        let wanted = crate::builds::wanted(&view, build);
+        self.edit_manual(|m| want(m, wanted))
     }
 
     /// Takes the finished tasks off the board; how many there were.

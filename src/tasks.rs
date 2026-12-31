@@ -1,6 +1,7 @@
 //! The farming board: what each task is about, how far along it is and what it still needs.
 //!
-//! A task names equipment, a mod, an arcane or a resource, and the board colours it:
+//! A task names equipment, a mod, an arcane, a resource or a syndicate's next rank, and the board
+//! colours it:
 //! * `missing` (red): parts are missing - or copies, for a mod, an arcane or a resource;
 //! * `resources` (yellow): every part is there, but not the resources or credits to build it,
 //!   or a part still to craft has a recipe neither export knows;
@@ -9,6 +10,9 @@
 //! Parts are counted the way the rest of the app counts them, blueprint and crafted part
 //! together. What the builds still consume leaves out the parts already crafted or crafting in
 //! the foundry, which the inventory tells apart.
+//!
+//! Each card is measured against the whole inventory, as if it were the only one. `totals` adds
+//! the board up instead: what all of it takes together, each stack and part counted once.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -20,6 +24,7 @@ use ts_rs::TS;
 use crate::accounts::Task;
 use crate::gamedata::{self, ComponentKind, Item, PartRecipe};
 use crate::sources::Delta;
+use crate::standing;
 use crate::views::{View, match_rank};
 
 /// What a task can be about.
@@ -32,6 +37,16 @@ pub enum Kind {
     Arcane,
     /// Anything a build consumes, counted.
     Resource,
+    /// What a syndicate's next rank costs.
+    Syndicate,
+}
+
+/// Before a syndicate's tag in a task's uid; no uid of the game's looks like it.
+const SYNDICATE: &str = "syndicate:";
+
+/// The uid of the task for a syndicate's next rank.
+pub fn syndicate_uid(tag: &str) -> String {
+    format!("{SYNDICATE}{tag}")
 }
 
 impl Kind {
@@ -41,6 +56,7 @@ impl Kind {
             Kind::Mod => "mod",
             Kind::Arcane => "arcane",
             Kind::Resource => "resource",
+            Kind::Syndicate => "syndicate",
         }
     }
 }
@@ -56,10 +72,20 @@ pub struct Thing {
     pub top_rank: Option<i64>,
 }
 
-/// The equipment, mod, arcane or resource a uid names; `None` for anything else (a part, a
-/// relic) and for what the loaded data does not know.
+/// The equipment, mod, arcane, resource or syndicate a uid names; `None` for anything else (a
+/// part, a relic) and for what the loaded data does not know.
 pub fn thing(view: &View, uid: &str) -> Option<Thing> {
     let cat = &view.cat;
+    if let Some(tag) = uid.strip_prefix(SYNDICATE) {
+        let s = standing::climb(view, tag)?.syndicate;
+        return Some(Thing {
+            kind: Kind::Syndicate,
+            name: s.name.clone(),
+            image: s.icon.clone(),
+            sub: "Syndicate".into(),
+            top_rank: None,
+        });
+    }
     if let Some(it) = cat.items.get(uid) {
         return Some(Thing {
             kind: Kind::Item,
@@ -89,10 +115,20 @@ pub fn thing(view: &View, uid: &str) -> Option<Thing> {
     Some(Thing { kind: Kind::Resource, image: view.icon_of(uid, &name), name, sub: "Resource".into(), top_rank: None })
 }
 
+/// What the archon shard `uid` is called; `None` for anything else. Nothing is built from shards, so
+/// the resources do not have them.
+pub(crate) fn shard_name<'a>(view: &'a View, uid: &str) -> Option<&'a str> {
+    let named = uid.starts_with("/Lotus/Types/Gameplay/NarmerSorties/ArchonCrystal");
+    view.cat.inventory.get(uid).filter(|_| named)?.name.as_deref().filter(|n| n.ends_with(" Archon Shard"))
+}
+
 /// A resource's name: WFCD's, which the drop tables use too, else the game's own (WFCD lacks
 /// some fish and gems), else the one made from its uid.
 fn resource_name(view: &View, uid: &str) -> Option<String> {
     let cat = &view.cat;
+    if let Some(name) = shard_name(view, uid) {
+        return Some(name.to_string());
+    }
     let made = cat.resources.get(uid)?;
     let own = cat.inventory.get(uid).and_then(|e| e.name.clone());
     Some(cat.names.get(uid).cloned().or(own).unwrap_or_else(|| made.clone()))
@@ -126,7 +162,7 @@ fn default_target(t: &Thing) -> i64 {
 }
 
 /// 15000 -> "15,000", as the page writes numbers.
-fn grouped(n: i64) -> String {
+pub(crate) fn grouped(n: i64) -> String {
     let digits = n.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -141,16 +177,16 @@ fn grouped(n: i64) -> String {
 // ------------------------------------------------------------------ copies held
 
 /// How many copies of a mod, an arcane or a resource the account holds.
-struct Held {
+pub(crate) struct Held {
     /// For an arcane, a ranked copy counts as the copies fused into it.
-    count: i64,
+    pub count: i64,
     /// The rank of each ranked copy, when the inventory says.
-    ranks: Option<Vec<i64>>,
+    pub ranks: Option<Vec<i64>>,
     /// A count set by hand, newer than the inventory, stands for all of it.
     by_hand: bool,
 }
 
-fn held(view: &View, uid: &str, kind: Kind) -> Held {
+pub(crate) fn held(view: &View, uid: &str, kind: Kind) -> Held {
     if let Some(n) = view.hand_count(uid) {
         return Held { count: n, ranks: None, by_hand: true };
     }
@@ -198,7 +234,7 @@ struct Plan {
 }
 
 /// The recipe that builds the item itself, from its main blueprint.
-fn final_recipe<'a>(view: &'a View, it: &Item) -> Option<&'a PartRecipe> {
+pub(crate) fn final_recipe<'a>(view: &'a View, it: &Item) -> Option<&'a PartRecipe> {
     it.components.iter().filter(|c| c.kind == ComponentKind::Part).find_map(|c| {
         let alt = view.cat.parts.get(&c.uid).and_then(|p| p.alt.as_deref());
         [Some(c.uid.as_str()), alt]
@@ -290,7 +326,46 @@ fn crafted_half<'a>(view: &'a View, uid: &'a str) -> Option<&'a str> {
     [Some(uid), twin].into_iter().flatten().find(|u| u.ends_with("Component"))
 }
 
+/// How a part stands before any build takes one.
+pub(crate) struct PartState {
+    /// Crafting in the foundry now.
+    pub crafting: i64,
+    /// Crafted copies held, those crafting included. Only the inventory tells crafted parts from
+    /// blueprints; a count set by hand does not, so then only the foundry's count.
+    pub crafted: i64,
+    /// It is crafted from a blueprint, but its recipe is in neither export.
+    pub recipe_unknown: bool,
+}
+
+/// `main`: the blueprint of the equipment itself, not of a part of it.
+pub(crate) fn part_state(view: &View, uid: &str, main: bool) -> PartState {
+    let twins = view.twins(uid);
+    let foundry = view.inv.iter().flat_map(|i| &i.foundry).filter_map(|f| f.recipe.as_deref());
+    let crafting = foundry.filter(|r| twins.contains(r)).count() as i64;
+    let recipe = view.recipe_for_part(uid);
+    // The main blueprint is no crafted part; the twin its uid suggests does not exist.
+    let half = crafted_half(view, uid).filter(|_| !main);
+    let result = recipe.map(|r| r.result.as_str()).or(half);
+    let held = result.filter(|_| !view.hand_counted(uid)).map_or(0, |r| view.held_stack(r));
+    PartState { crafting, crafted: held + crafting, recipe_unknown: recipe.is_none() && half.is_some() }
+}
+
+/// What builds counted earlier already took of what is held, so that no part is counted twice.
+#[derive(Default)]
+struct Spent {
+    /// Crafted parts by uid. Below zero when a build made more than was needed of it.
+    parts: HashMap<String, i64>,
+    /// Equipment consumed by other equipment.
+    items: HashMap<String, i64>,
+}
+
+/// What building `it` takes when nothing else is built.
 fn plan(view: &View, it: &Item) -> Plan {
+    plan_after(view, it, &mut Spent::default())
+}
+
+/// What building `it` takes after the builds that left `spent`.
+fn plan_after(view: &View, it: &Item, spent: &mut Spent) -> Plan {
     // Blueprints in the foundry: gone from the inventory, their part is on the way.
     let mut pending: HashMap<&str, i64> = HashMap::new();
     for f in view.inv.iter().flat_map(|i| &i.foundry) {
@@ -320,8 +395,11 @@ fn plan(view: &View, it: &Item) -> Plan {
         let mut builds = 0;
         let mut recipe_unknown = false;
         if let Some(r) = view.recipe_for_part(&c.uid) {
-            let left = (c.count - crafted(&r.result)).max(0);
+            let used = spent.parts.entry(r.result.clone()).or_default();
+            let taken = (crafted(&r.result) - *used).clamp(0, c.count);
+            let left = c.count - taken;
             builds = (left + r.quantity - 1) / r.quantity;
+            *used += taken - (builds * r.quantity - left);
             for need in &r.ingredients {
                 add(&need.uid, &need.name, need.count * builds);
             }
@@ -330,7 +408,10 @@ fn plan(view: &View, it: &Item) -> Plan {
             // A part that drops as a blueprint is crafted before the build, and without its
             // recipe nobody can say what that takes: the task must not read "ready". (The main
             // blueprint is the build itself; the twin its uid suggests does not exist.)
-            recipe_unknown = crafted(component) < c.count;
+            let used = spent.parts.entry(component.to_string()).or_default();
+            let taken = (crafted(component) - *used).clamp(0, c.count);
+            *used += taken;
+            recipe_unknown = taken < c.count;
         }
         parts.push(PlanPart {
             uid: c.uid.clone(),
@@ -386,6 +467,11 @@ struct Progress {
     need: i64,
 }
 
+/// Feeding a Warframe to Helminth uses it up: once it is mastered too, nothing asks for another.
+fn fed_and_mastered(view: &View, it: &Item) -> bool {
+    crate::helminth::is_fed(view, &it.uid) && view.item_status(it).status == "mastered"
+}
+
 fn item_progress(view: &View, it: &Item, plan: &Plan) -> Progress {
     let st = view.item_status(it);
     let total: i64 =
@@ -398,6 +484,9 @@ fn item_progress(view: &View, it: &Item, plan: &Plan) -> Progress {
     }
     if st.building {
         return done("Building in the foundry");
+    }
+    if fed_and_mastered(view, it) {
+        return done("Fed to Helminth");
     }
     if total == 0 {
         return Progress { state: "missing", note: "Not owned".into(), have: 0, need: 1 };
@@ -440,6 +529,10 @@ fn item_progress(view: &View, it: &Item, plan: &Plan) -> Progress {
         let known = plan.materials.len() as i64 + i64::from(plan.credits > 0);
         return Progress { state: "resources", note, have: known, need: known + unknown.len() as i64 };
     }
+    // Nothing left to farm, but not the build itself yet: its parts are still blueprints.
+    if plan.parts.iter().any(|p| p.builds > 0) {
+        return done("Nothing left to farm: craft its parts first");
+    }
     if plan.parts.iter().any(|p| p.crafting > 0) {
         return done("Ready once its parts are crafted");
     }
@@ -456,12 +549,43 @@ fn count_progress(kind: Kind, held: &Held, target: i64) -> Progress {
     Progress { state, note, have: held.count.min(target), need: target }
 }
 
+/// How much of a syndicate's next rank is held. The rank also takes standing, which no farming
+/// for items brings, so a task with every item is not done before that is there too.
+fn syndicate_progress(view: &View, tag: &str) -> Progress {
+    let at = |state, note: String, have, need| Progress { state, note, have, need };
+    let Some(c) = standing::climb(view, tag) else {
+        return at("missing", "Not in the loaded game data".into(), 0, 1);
+    };
+    let Some(next) = c.next else {
+        return if c.title < 0 {
+            at("missing", "Below neutral: raise its standing first".into(), 0, 1)
+        } else {
+            at("done", "Top rank reached".into(), 1, 1)
+        };
+    };
+    let rank = if c.known { next.name.clone() } else { format!("{} (your rank is not read yet)", next.name) };
+    let short = next.items.iter().filter(|(uid, n)| standing::held(view, uid) < *n).count() as i64;
+    let total = next.items.len() as i64;
+    let credits_short = credits_held(view).is_some_and(|h| h < next.credits);
+    let need = total + i64::from(next.credits > 0) + 1;
+    let have = total - short + i64::from(next.credits > 0 && !credits_short) + i64::from(c.at_cap);
+    if short > 0 {
+        at("missing", format!("{rank}: {} of {total} items", total - short), have, need)
+    } else if credits_short {
+        at("resources", format!("{rank}: short of Credits"), have, need)
+    } else if !c.at_cap {
+        at("resources", format!("{rank}: only standing to earn"), have, need)
+    } else {
+        at("done", format!("{rank}: ready to rank up"), need, need)
+    }
+}
+
 /// A task as the board shows it.
 #[derive(Clone, Serialize, TS)]
 #[ts(export)]
 pub struct TaskRow {
     pub uid: String,
-    /// "item", "mod", "arcane", "resource", or "unknown" for what the loaded data does not know.
+    /// "item", "mod", "arcane", "resource", "syndicate", or "unknown" for what the loaded data does not know.
     pub kind: &'static str,
     pub name: String,
     pub image: Option<String>,
@@ -489,6 +613,7 @@ pub fn row(view: &View, task: &Task) -> TaskRow {
     };
     let p = match (t.kind, view.cat.items.get(&task.uid)) {
         (Kind::Item, Some(it)) => item_progress(view, it, &plan(view, it)),
+        (Kind::Syndicate, _) => syndicate_progress(view, task.uid.trim_start_matches(SYNDICATE)),
         _ => count_progress(t.kind, &held(view, &task.uid, t.kind), task.target.unwrap_or_else(|| default_target(&t))),
     };
     TaskRow {
@@ -535,6 +660,291 @@ pub fn board(view: &View) -> Board {
         tasks: rows,
         inventory_known: view.inv.is_some(),
         ranks_known: view.inv.as_ref().is_some_and(|i| i.upgrades.is_some()),
+    }
+}
+
+// ------------------------------------------------------------------ what the whole board takes
+
+/// What one task takes of a material.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct MaterialUse {
+    /// The task's uid, and its name.
+    pub task: String,
+    pub name: String,
+    pub count: i64,
+}
+
+/// One material and what the whole board takes of it: that much is to be kept.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct MaterialTotal {
+    pub uid: String,
+    pub name: String,
+    pub need: i64,
+    /// Null when no source has counted it.
+    pub have: Option<i64>,
+    pub image: Option<String>,
+    /// The drop tables know where it drops.
+    pub sources: bool,
+    /// It is crafted from other resources; what the missing ones take is in the list too.
+    pub crafted: bool,
+    /// In the order of the board.
+    pub uses: Vec<MaterialUse>,
+}
+
+/// Everything the tasks on the board still take together.
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialTotals {
+    /// What is short first, then by name.
+    pub materials: Vec<MaterialTotal>,
+    pub credits: Credits,
+    /// Parts still to craft whose recipe is not known: what they take is missing here.
+    pub unknown: Vec<String>,
+    /// Syndicates whose rank has not been read: counted as if at neutral.
+    pub unranked: Vec<String>,
+    pub inventory_known: bool,
+}
+
+/// Copies of one piece of equipment a build consumes that are planned at most: real ones take
+/// two, and bad data must not run on.
+const MAX_COPIES: i64 = 20;
+
+/// A part some equipment on the board is built from.
+pub(crate) struct PartUse {
+    pub uid: String,
+    pub name: String,
+    pub need: i64,
+    /// Held or crafting, before any task takes one.
+    pub have: i64,
+}
+
+/// What one task that consumes something is called, and the parts it is built from. What it takes
+/// of the materials is in `Demand::materials`.
+#[derive(Default)]
+pub(crate) struct Goal {
+    pub name: String,
+    pub parts: Vec<PartUse>,
+    /// Some recipe on the way is not known: it takes more than is listed.
+    pub incomplete: bool,
+}
+
+/// The board's demand while it is added up.
+#[derive(Default)]
+pub(crate) struct Demand {
+    /// uid -> (name, uses)
+    pub materials: IndexMap<String, (String, Vec<MaterialUse>)>,
+    /// Task uid -> its goal, in the order of the board.
+    pub goals: IndexMap<String, Goal>,
+    credits: i64,
+    unknown: indexmap::IndexSet<String>,
+    /// Syndicates whose rank has not been read.
+    unranked: Vec<String>,
+    spent: Spent,
+}
+
+impl Demand {
+    fn add(&mut self, uid: &str, name: &str, count: i64, task: (&str, &str)) {
+        if count <= 0 {
+            return;
+        }
+        let (_, uses) = self.materials.entry(uid.to_string()).or_insert_with(|| (name.to_string(), Vec::new()));
+        match uses.iter_mut().find(|u| u.task == task.0) {
+            Some(u) => u.count += count,
+            None => uses.push(MaterialUse { task: task.0.to_string(), name: task.1.to_string(), count }),
+        }
+    }
+
+    /// One build of `it`, and of the equipment it consumes that is neither held nor on the way.
+    fn build(&mut self, view: &View, it: &Item, task: (&str, &str), depth: usize) {
+        let plan = plan_after(view, it, &mut self.spent);
+        for (uid, (name, count)) in &plan.materials {
+            self.add(uid, name, *count, task);
+        }
+        self.credits += plan.credits;
+        self.unknown.extend(plan.parts.iter().filter(|p| p.recipe_unknown).map(|p| p.name.clone()));
+        let goal = self.goals.entry(task.0.to_string()).or_default();
+        for p in plan.parts {
+            goal.incomplete |= p.recipe_unknown;
+            match goal.parts.iter_mut().find(|x| x.uid == p.uid) {
+                Some(x) => x.need += p.need,
+                None => goal.parts.push(PartUse { uid: p.uid, name: p.name, need: p.need, have: p.have }),
+            }
+        }
+        // The game's chains are three builds long at most; the depth stops a cycle in bad data.
+        if depth >= 8 {
+            return;
+        }
+        for c in it.components.iter().filter(|c| c.kind == ComponentKind::Item && c.uid != it.uid) {
+            let Some(other) = view.cat.items.get(&c.uid) else { continue };
+            let st = view.item_status(other);
+            let held = st.owned.unwrap_or(0) + i64::from(st.building);
+            let used = self.spent.items.entry(c.uid.clone()).or_default();
+            let taken = (held - *used).clamp(0, c.count);
+            *used += taken;
+            for _ in 0..(c.count - taken).min(MAX_COPIES) {
+                self.build(view, other, task, depth + 1);
+            }
+        }
+    }
+}
+
+impl Demand {
+    /// Adds what crafting the resources still short takes (the samples of a Fieldron, the ore of
+    /// an alloy), down to what is farmed. The crafted resources stay listed themselves. Returns
+    /// their uids. `demand` leaves this out: the suggestions break them down per task.
+    fn craft_resources(&mut self, view: &View) -> HashSet<String> {
+        let recipes = crate::crafting::resource_recipes(view);
+        // What the foundry is making of each.
+        let mut coming: HashMap<&str, i64> = HashMap::new();
+        for f in view.inv.iter().flat_map(|i| &i.foundry) {
+            if let Some(r) = f.recipe.as_deref().and_then(|u| view.cat.part_recipes.get(u)) {
+                *coming.entry(r.result.as_str()).or_insert(0) += r.quantity;
+            }
+        }
+        // (crafted resource, task) -> runs of its recipe already added. An alloy may be asked for
+        // again by something crafted later in the list, so go over it until nothing is added;
+        // real chains are three long, and the limit stops a cycle in bad data.
+        let mut added: HashMap<(String, String), i64> = HashMap::new();
+        for _ in 0..8 {
+            let mut more: Vec<(&PartRecipe, i64, MaterialUse)> = Vec::new();
+            for (uid, (name, uses)) in &self.materials {
+                let Some(r) = recipes.get(uid.as_str()) else { continue };
+                let mut left = standing::held(view, uid) + coming.get(uid.as_str()).copied().unwrap_or(0);
+                let (mut short, mut runs) = (0, 0);
+                for u in uses {
+                    let taken = left.clamp(0, u.count);
+                    left -= taken;
+                    short += u.count - taken;
+                    let now = (short + r.quantity - 1) / r.quantity;
+                    let before = added.entry((uid.clone(), u.task.clone())).or_default();
+                    let new = now - runs - *before;
+                    runs = now;
+                    if new > 0 {
+                        *before += new;
+                        // A goal set for the resource itself: its ingredients are for that resource.
+                        let name = if u.task == *uid { name } else { &u.name };
+                        more.push((r, new, MaterialUse { task: u.task.clone(), name: name.clone(), count: 0 }));
+                    }
+                }
+            }
+            if more.is_empty() {
+                break;
+            }
+            for (r, runs, u) in more {
+                self.credits += r.credits.unwrap_or(0) * runs;
+                for n in &r.ingredients {
+                    self.add(&n.uid, &n.name, n.count * runs, (&u.task, &u.name));
+                }
+            }
+        }
+        self.materials.keys().filter(|u| recipes.contains_key(u.as_str())).cloned().collect()
+    }
+}
+
+/// The name of something a rank-up takes. A part is filed under one name with its blueprint, but
+/// only the one named is taken.
+fn cost_name(view: &View, uid: &str) -> String {
+    let name = resource_name(view, uid).unwrap_or_else(|| view.cat.name_of(uid));
+    let blueprint = view.cat.part_alias.contains_key(uid) && uid.ends_with("Blueprint");
+    if blueprint && !name.ends_with("Blueprint") { format!("{name} Blueprint") } else { name }
+}
+
+/// What the whole board takes together. Equipment owned or building takes nothing more; a
+/// resource's goal is on top of what the builds consume, so that it is still there after them;
+/// a syndicate takes what its next rank costs. Mods and arcanes are not consumed by anything.
+pub(crate) fn demand(view: &View) -> Demand {
+    let mut d = Demand::default();
+    for task in &view.manual.tasks {
+        let Some(t) = thing(view, &task.uid) else { continue };
+        let who = (task.uid.as_str(), t.name.as_str());
+        match t.kind {
+            Kind::Item => {
+                let Some(it) = view.cat.items.get(&task.uid) else { continue };
+                let st = view.item_status(it);
+                if st.owned.unwrap_or(0) == 0 && !st.building && !fed_and_mastered(view, it) {
+                    d.goals.entry(task.uid.clone()).or_default().name.clone_from(&t.name);
+                    d.build(view, it, who, 0);
+                }
+            }
+            Kind::Resource => {
+                d.goals.entry(task.uid.clone()).or_default().name.clone_from(&t.name);
+                d.add(&task.uid, &t.name, task.target.unwrap_or_else(|| default_target(&t)), (who.0, "Your goal"));
+            }
+            Kind::Syndicate => {
+                let Some(c) = standing::climb(view, task.uid.trim_start_matches(SYNDICATE)) else { continue };
+                if !c.known {
+                    d.unranked.push(t.name.clone());
+                }
+                if let Some(next) = c.next {
+                    let name = format!("{}, {}", t.name, next.name);
+                    d.goals.entry(task.uid.clone()).or_default().name.clone_from(&name);
+                    for (uid, n) in &next.items {
+                        let item = cost_name(view, uid);
+                        d.add(uid, &item, *n, (who.0, &name));
+                    }
+                    d.credits += next.credits;
+                }
+            }
+            Kind::Mod | Kind::Arcane => {}
+        }
+    }
+    d
+}
+
+/// What one build of `it` still takes, down to the equipment it consumes.
+pub(crate) struct Needs {
+    /// By name.
+    pub materials: Vec<crate::views::Ingredient>,
+    pub credits: Credits,
+    /// Parts still to craft whose recipe is not known.
+    pub unknown: Vec<String>,
+}
+
+pub(crate) fn needs_of(view: &View, it: &Item) -> Needs {
+    let mut d = Demand::default();
+    d.build(view, it, (&it.uid, &it.name), 0);
+    d.craft_resources(view);
+    d.materials.sort_by(|_, a, _, b| a.0.cmp(&b.0));
+    Needs {
+        materials: d
+            .materials
+            .iter()
+            .map(|(uid, (name, uses))| view.ingredient(uid, name, uses.iter().map(|u| u.count).sum()))
+            .collect(),
+        credits: Credits { need: d.credits, have: credits_held(view) },
+        unknown: d.unknown.into_iter().collect(),
+    }
+}
+
+/// The board's demand (`demand`) against what is held.
+pub fn totals(view: &View) -> MaterialTotals {
+    let mut d = demand(view);
+    let crafted = d.craft_resources(view);
+    let mut materials: Vec<MaterialTotal> = d
+        .materials
+        .into_iter()
+        .map(|(uid, (name, uses))| MaterialTotal {
+            need: uses.iter().map(|u| u.count).sum(),
+            have: (view.inv.is_some() || view.hand_counted(&uid)).then(|| standing::held(view, &uid)),
+            image: view.icon_of(&uid, &name),
+            sources: !view.cat.drops.for_name(&name, false).is_empty(),
+            crafted: crafted.contains(&uid),
+            uid,
+            name,
+            uses,
+        })
+        .collect();
+    let covered = |m: &MaterialTotal| m.have.is_some_and(|h| h >= m.need);
+    materials.sort_by(|a, b| covered(a).cmp(&covered(b)).then_with(|| a.name.cmp(&b.name)));
+    MaterialTotals {
+        materials,
+        credits: Credits { need: d.credits, have: credits_held(view) },
+        unknown: d.unknown.into_iter().collect(),
+        unranked: d.unranked,
+        inventory_known: view.inv.is_some(),
     }
 }
 
@@ -760,12 +1170,16 @@ pub struct TaskDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub drops: Option<Vec<crate::drops::Drop>>,
+    /// Shops and rewards that give a mod or an arcane for certain.
+    pub vendors: Vec<crate::vendors::VendorSource>,
+    /// The builds that take it, by name.
+    pub builds: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub drop_coverage: Option<crate::views::DropCoverage>,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Clone, Copy, Serialize, TS)]
 #[ts(export)]
 pub struct Credits {
     pub need: i64,
@@ -782,7 +1196,8 @@ pub struct HeldView {
 }
 
 pub fn detail(view: &View, uid: &str, open_eras: &HashSet<String>) -> Option<TaskDetail> {
-    let t = thing(view, uid)?;
+    // A syndicate has details of its own (`standing::detail`).
+    let t = thing(view, uid).filter(|t| t.kind != Kind::Syndicate)?;
     let on_board = view.manual.tasks.iter().find(|x| x.uid == uid).cloned();
     let task = on_board.clone().unwrap_or_else(|| Task { uid: uid.to_string(), ..Task::default() });
     let mut v = TaskDetail {
@@ -798,6 +1213,8 @@ pub fn detail(view: &View, uid: &str, open_eras: &HashSet<String>) -> Option<Tas
         top_rank: None,
         rank: None,
         drops: None,
+        vendors: Vec::new(),
+        builds: Vec::new(),
         drop_coverage: None,
     };
     if let (Kind::Item, Some(it)) = (t.kind, view.cat.items.get(uid)) {
@@ -814,21 +1231,9 @@ pub fn detail(view: &View, uid: &str, open_eras: &HashSet<String>) -> Option<Tas
             }
         }
         v.item = Some(item);
-        let known = |uid: &str| view.inv.is_some() || view.manual.counts.contains_key(uid);
-        v.materials = Some(
-            plan.materials
-                .iter()
-                .map(|(uid, (name, count))| crate::views::Ingredient {
-                    uid: uid.clone(),
-                    name: name.clone(),
-                    count: *count,
-                    have: known(uid).then(|| view.count(uid)),
-                    image: view.icon_of(uid, name),
-                    drops: view.cat.drops.for_name(name, false).into_iter().cloned().collect(),
-                })
-                .collect(),
-        );
-        v.credits = Some(Credits { need: plan.credits, have: credits_held(view) });
+        let needs = needs_of(view, it);
+        v.materials = Some(needs.materials);
+        v.credits = Some(needs.credits);
         return Some(v);
     }
     let held = held(view, uid, t.kind);
@@ -841,6 +1246,11 @@ pub fn detail(view: &View, uid: &str, open_eras: &HashSet<String>) -> Option<Tas
     }
     v.held = Some(HeldView { count: held.count, ranks: held.ranks, by_hand: held.by_hand });
     v.drops = Some(view.cat.drops.for_name(&t.name, false).into_iter().cloned().collect());
+    if matches!(t.kind, Kind::Mod | Kind::Arcane) {
+        v.vendors = crate::vendors::sources(view, uid, &t.name);
+        let takes = |b: &&crate::builds::Build| b.upgrades.iter().any(|u| u.uid == uid);
+        v.builds = view.manual.builds.iter().filter(takes).map(|b| b.name.clone()).collect();
+    }
     v.drop_coverage =
         Some(crate::views::DropCoverage { available: view.cat.drops.available, total: view.cat.drops.total });
     Some(v)
@@ -872,7 +1282,30 @@ pub fn uid_by_name(view: &View, name: &str) -> Option<String> {
     resource.cloned()
 }
 
-/// Equipment, mods, arcanes and resources matching `q`, best matches first, for adding to the
+/// Every mod and arcane by its name in lower case, the ordinary copy of those the game has more of.
+pub(crate) fn upgrade_names(view: &View) -> HashMap<String, &str> {
+    let mut out: HashMap<String, &str> = HashMap::new();
+    for (uid, e) in &view.cat.inventory {
+        if !matches!(e.kind, "Mods" | "Arcanes") || e.hidden {
+            continue;
+        }
+        let Some(name) = e.name.as_deref() else { continue };
+        let slot = out.entry(name.to_lowercase()).or_insert(uid);
+        if (variant(uid), uid.as_str()) < (variant(slot), *slot) {
+            *slot = uid;
+        }
+    }
+    out
+}
+
+/// How many copies of a mod or an arcane its task on the board still misses.
+pub(crate) fn copies_short(view: &View, task: &Task) -> Option<(String, i64)> {
+    let t = thing(view, &task.uid).filter(|t| matches!(t.kind, Kind::Mod | Kind::Arcane))?;
+    let short = task.target.unwrap_or_else(|| default_target(&t)) - held(view, &task.uid, t.kind).count;
+    (short > 0).then_some((t.name, short))
+}
+
+/// Equipment, mods, arcanes, resources and syndicates matching `q`, best matches first, for adding to the
 /// board. A mod or arcane name the game uses more than once is offered once.
 /// Something that could go on the board, as the add-search lists it.
 #[derive(Serialize, TS)]
@@ -923,6 +1356,13 @@ pub fn find(view: &View, q: &str) -> Vec<TaskHit> {
             found.push((rank, uid.as_str()));
         }
     }
+    let syndicates: Vec<(u8, String)> = cat
+        .syndicates
+        .list
+        .values()
+        .filter_map(|s| Some((match_rank(&s.name, &q, &tokens)?, syndicate_uid(&s.tag))))
+        .collect();
+    found.extend(syndicates.iter().map(|(rank, uid)| (*rank, uid.as_str())));
     // A resource could also be a mod; each uid once.
     let mut seen = HashSet::new();
     found.retain(|(_, uid)| seen.insert(*uid));
@@ -1151,6 +1591,8 @@ mod tests {
         assert_eq!(state(&v, ASH), "resources: Short of Rubedo");
         // With the Rubedo: green.
         let v = view(Some(inventory(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2), (RUBEDO, 400)])), &[ASH]);
+        assert_eq!(state(&v, ASH), "done: Nothing left to farm: craft its parts first");
+        let v = view(Some(inventory(&[(BP, 1), (CHASSIS, 1), (CELL, 2)])), &[ASH]);
         assert_eq!(state(&v, ASH), "done: Ready to build");
         // A crafted chassis needs no Rubedo, but the cells are short.
         let v = view(Some(inventory(&[(BP, 1), (CHASSIS, 1), (CELL, 1)])), &[ASH]);
@@ -1169,6 +1611,47 @@ mod tests {
         let mut inv = inventory(&[]);
         inv.equipment.insert(ASH.into(), crate::sources::Equipment { count: 1, xp: 0 });
         assert_eq!(state(&view(Some(inv), &[ASH]), ASH), "done: Owned");
+    }
+
+    #[test]
+    fn a_part_held_as_a_blueprint_does_not_make_its_equipment_craftable() {
+        // Dante read as craftable with only the blueprints of his parts (2026-12-31).
+        // (readiness, buildable, percent) on the Foundry page; Mastery and the details agree.
+        let on = |v: &View| {
+            let foundry = json(v.foundry());
+            let row = foundry["items"].as_array().unwrap().iter().find(|r| r["uid"] == ASH).unwrap().clone();
+            let mastery = json(v.mastery());
+            let mastery = mastery.as_array().unwrap().iter().find(|r| r["uid"] == ASH).unwrap().clone();
+            let detail = json(v.detail(ASH, &HashSet::new()).unwrap());
+            assert_eq!(row["readiness"], mastery["readiness"]);
+            assert_eq!(row["readiness"], detail["readiness"]);
+            let percent = (row["progress"].as_f64().unwrap() * 100.0) as i64;
+            (row["readiness"].as_str().unwrap().to_string(), row["buildable"].as_bool().unwrap(), percent)
+        };
+        let of = |counts: &[(&str, i64)]| on(&view(Some(inventory(counts)), &[]));
+        let is = |readiness: &str, buildable, percent| (readiness.to_string(), buildable, percent);
+        assert_eq!(of(&[(BP, 1), (CELL, 2)]), is("missing", false, 66));
+        assert_eq!(of(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2), (RUBEDO, 400)]), is("craft", false, 66));
+        assert_eq!(of(&[(BP, 1), (CHASSIS, 1), (CELL, 1)]), is("short", false, 83));
+        assert_eq!(of(&[(BP, 1), (CHASSIS, 1), (CELL, 2)]), is("ready", true, 100));
+        // Credits, when the inventory has them.
+        let mut inv = inventory(&[(BP, 1), (CHASSIS, 1), (CELL, 2)]);
+        inv.currencies.credits = Some(24_999);
+        assert_eq!(on(&view(Some(inv), &[])).0, "short");
+        // A chassis in the foundry is not in hand until it is claimed.
+        let mut inv = inventory(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2)]);
+        inv.foundry.push(FoundryEntry { recipe: Some(CHASSIS_BP.into()), done: None });
+        assert_eq!(on(&view(Some(inv), &[])).0, "craft");
+        // Without the chassis recipe a blueprint is still no chassis.
+        let mut cat = catalog();
+        cat.part_recipes.remove(CHASSIS_BP);
+        let held = inventory(&[(BP, 1), (CHASSIS_BP, 1), (CELL, 2)]);
+        assert_eq!(on(&view_of(cat, Some(held), &[])).0, "craft");
+        // Pinned: both parts are there, one of them still to craft.
+        let mut v = view(Some(inventory(&[(BP, 1), (CHASSIS_BP, 1)])), &[]);
+        v.manual = Arc::new(Manual { pinned: vec![ASH.into()], ..Manual::default() });
+        let pinned = json(v.pinned());
+        assert_eq!((&pinned[0]["have"], &pinned[0]["toCraft"]), (&json!(2), &json!(1)));
     }
 
     #[test]
@@ -1284,6 +1767,142 @@ mod tests {
         assert_eq!(b["tasks"][3]["kind"], "unknown");
         assert_eq!(summary(&v)["sig"], b["sig"]);
         assert_eq!(done(&v), HashSet::from([FIBER.to_string(), RUBEDO.to_string()]));
+    }
+
+    const AKASH: &str = "/Lotus/Weapons/AkAsh";
+    const AK_BP: &str = "/Lotus/Types/Recipes/Weapons/AkAshBlueprint";
+    const CAVIA: &str = "syndicate:EntratiLabSyndicate";
+
+    /// The test catalog with a weapon built from two Ash Primes, and a syndicate whose first rank
+    /// takes Orokin Cells, a chassis blueprint and credits.
+    fn shared_catalog() -> gamedata::Catalog {
+        let mut cat = gamedata::build(&IndexMap::from([
+            (
+                "Warframes".to_string(),
+                json!([{"uniqueName": ASH, "name": "Ash Prime", "masterable": true, "isPrime": true,
+                        "components": [{"uniqueName": BP}, {"uniqueName": CHASSIS},
+                                       {"uniqueName": CELL, "itemCount": 2}]},
+                       {"uniqueName": AKASH, "name": "Akash", "masterable": true,
+                        "components": [{"uniqueName": AK_BP}, {"uniqueName": ASH, "itemCount": 2},
+                                       {"uniqueName": CELL, "itemCount": 5}]}]),
+            ),
+            (
+                "Misc".to_string(),
+                json!([{"uniqueName": CELL, "name": "Orokin Cell"}, {"uniqueName": RUBEDO, "name": "Rubedo"}]),
+            ),
+            (
+                "ExportRecipes".to_string(),
+                json!({
+                    BP: {"resultType": ASH, "buildPrice": 25000, "ingredients": [{"ItemType": CHASSIS, "ItemCount": 1}]},
+                    CHASSIS_BP: {"resultType": CHASSIS, "buildPrice": 15000,
+                                 "ingredients": [{"ItemType": RUBEDO, "ItemCount": 400}]},
+                }),
+            ),
+        ]));
+        cat.syndicates = standing::build(
+            &json!({
+                "EntratiLabSyndicate": {"name": "/Cavia", "dailyLimitBin": "STANDING_LIMIT_BIN_CAVIA", "titles": [
+                    {"level": 1, "name": "/R1", "minStanding": 5000, "maxStanding": 22000,
+                     "sacrifice": {"credits": 1000, "items": [{"ItemType": CELL, "ItemCount": 3},
+                                                               {"ItemType": CHASSIS_BP, "ItemCount": 1}]}},
+                    {"level": 2, "name": "/R2", "minStanding": 22000, "maxStanding": 44000,
+                     "sacrifice": {"credits": 2000, "items": [{"ItemType": RUBEDO, "ItemCount": 50}]}}]},
+                "KahlSyndicate": {"name": "/Kahl", "titles": [{"level": 1, "minStanding": 0, "maxStanding": 1}]},
+            }),
+            &json!({"/Cavia": "Cavia", "/R1": "Assistant", "/R2": "Researcher", "/Kahl": "Kahl's Garrison"}),
+        );
+        cat
+    }
+
+    fn standing_at(inv: &mut Inventory, standing: i64, title: i64) {
+        let a = crate::sources::Affiliation { standing, title };
+        inv.standing = Some(crate::sources::Standing {
+            syndicates: IndexMap::from([("EntratiLabSyndicate".to_string(), a)]),
+            ..Default::default()
+        });
+    }
+
+    /// "name have/need: use count, ..." per material.
+    fn total_lines(t: &MaterialTotals) -> Vec<String> {
+        let uses =
+            |m: &MaterialTotal| m.uses.iter().map(|u| format!("{} {}", u.name, u.count)).collect::<Vec<_>>().join(", ");
+        let have = |m: &MaterialTotal| m.have.map_or("?".to_string(), |h| h.to_string());
+        t.materials.iter().map(|m| format!("{} {}/{}: {}", m.name, have(m), m.need, uses(m))).collect()
+    }
+
+    #[test]
+    fn the_board_is_added_up_without_counting_anything_twice() {
+        // Alone each task is covered by the four cells held; together they take five.
+        let mut inv = inventory(&[(BP, 1), (CHASSIS, 1), (CELL, 4), (CHASSIS_BP, 1)]);
+        standing_at(&mut inv, 22_000, 0);
+        let v = view_of(shared_catalog(), Some(inv), &[ASH, CAVIA]);
+        assert_eq!(state(&v, ASH), "done: Ready to build");
+        assert_eq!(state(&v, CAVIA), "done: Assistant: ready to rank up");
+        let t = totals(&v);
+        assert_eq!(
+            total_lines(&t),
+            ["Orokin Cell 4/5: Ash Prime 2, Cavia, Assistant 3", "Ash Prime Chassis Blueprint 1/1: Cavia, Assistant 1"],
+            "short first; the crafted chassis is not the blueprint the rank takes"
+        );
+        assert_eq!((t.credits.need, t.unranked.len(), t.unknown.len()), (26_000, 0, 0));
+
+        // A goal for a resource is on top of what the builds take.
+        let mut m = (*v.manual).clone();
+        m.tasks.push(Task { uid: CELL.into(), target: Some(10), added: 1.0 });
+        let v = View { manual: Arc::new(m), ..v };
+        assert_eq!(total_lines(&totals(&v))[0], "Orokin Cell 4/15: Ash Prime 2, Cavia, Assistant 3, Your goal 10");
+    }
+
+    #[test]
+    fn equipment_a_build_consumes_is_built_first() {
+        // Two Ash Primes to build, one crafted chassis between them: Rubedo for the other one.
+        let v = view_of(shared_catalog(), Some(inventory(&[(CHASSIS, 1)])), &[AKASH]);
+        let t = totals(&v);
+        assert_eq!(total_lines(&t), ["Orokin Cell 0/9: Akash 9", "Rubedo 0/400: Akash 400"]);
+        assert_eq!(t.credits.need, 2 * 25_000 + 15_000);
+        // One Ash Prime owned and one building: only the last build is left.
+        let mut inv = inventory(&[]);
+        inv.equipment.insert(ASH.into(), crate::sources::Equipment { count: 1, xp: 0 });
+        let mut v = view_of(shared_catalog(), Some(inv), &[AKASH]);
+        assert_eq!(total_lines(&totals(&v)), ["Orokin Cell 0/7: Akash 7", "Rubedo 0/400: Akash 400"]);
+        v.foundry.insert(BP.into());
+        assert_eq!(total_lines(&totals(&v)), ["Orokin Cell 0/5: Akash 5"]);
+        // Owned equipment on the board takes nothing.
+        let mut inv = inventory(&[]);
+        inv.equipment.insert(ASH.into(), crate::sources::Equipment { count: 1, xp: 0 });
+        assert!(totals(&view_of(shared_catalog(), Some(inv), &[ASH])).materials.is_empty());
+    }
+
+    #[test]
+    fn a_syndicates_next_rank_is_a_task() {
+        // Nothing read: the first rank is assumed, and said to be; counts are unknown.
+        let v = view_of(shared_catalog(), None, &[CAVIA]);
+        assert_eq!(state(&v, CAVIA), "missing: Assistant (your rank is not read yet): 0 of 2 items");
+        let t = totals(&v);
+        assert_eq!(t.unranked, ["Cavia"]);
+        assert_eq!(total_lines(&t)[1], "Orokin Cell ?/3: Cavia, Assistant 3");
+        assert!(detail(&v, CAVIA, &HashSet::new()).is_none(), "its details are the syndicate's own");
+        // Without an inventory, a count set by hand is what is held.
+        let mut m = (*v.manual).clone();
+        m.counts.insert(CELL.into(), (80, 20.0));
+        let v = View { manual: Arc::new(m), ..v };
+        assert_eq!(state(&v, CAVIA), "missing: Assistant (your rank is not read yet): 1 of 2 items");
+        assert!(total_lines(&totals(&v)).contains(&"Orokin Cell 80/3: Cavia, Assistant 3".to_string()));
+
+        let at = |standing, title, counts: &[(&str, i64)]| {
+            let mut inv = inventory(counts);
+            standing_at(&mut inv, standing, title);
+            view_of(shared_catalog(), Some(inv), &[CAVIA])
+        };
+        assert_eq!(state(&at(6_000, 1, &[(RUBEDO, 50)]), CAVIA), "resources: Researcher: only standing to earn");
+        assert_eq!(state(&at(22_000, 1, &[(RUBEDO, 50)]), CAVIA), "done: Researcher: ready to rank up");
+        assert_eq!(state(&at(30_000, 2, &[]), CAVIA), "done: Top rank reached");
+        assert!(totals(&at(30_000, 2, &[])).materials.is_empty());
+        assert_eq!(state(&at(-6_000, -1, &[]), CAVIA), "missing: Below neutral: raise its standing first");
+
+        let hits = find(&v, "cavi");
+        assert_eq!((hits[0]["key"].as_str(), hits[0]["kind"].as_str()), (Some(CAVIA), Some("syndicate")));
+        assert!(find(&v, "garrison").as_array().unwrap().is_empty(), "its ranks cost nothing");
     }
 
     /// The test catalog with two relics: Axi A1 drops both Ash Prime parts, Lith B2 (vaulted)

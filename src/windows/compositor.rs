@@ -22,8 +22,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetClientRect, GetMessageW, GetWindowRect, GetWindowTextW, IsWindowVisible, MSG,
-    PostThreadMessageW, WM_HOTKEY, WM_QUIT,
+    EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowRect, GetWindowTextW,
+    IsWindowVisible, MSG, PostThreadMessageW, WM_HOTKEY, WM_QUIT,
 };
 use windows_sys::core::BOOL;
 
@@ -156,6 +156,12 @@ fn game_window() -> Option<HWND> {
         EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
     }
     pick_game(&search.found).map(|i| search.handles[i])
+}
+
+/// The game is running, but the player is looking at another window.
+pub fn game_in_background() -> bool {
+    // SAFETY: a plain query without arguments.
+    game_window().is_some_and(|game| game != unsafe { GetForegroundWindow() })
 }
 
 /// Warframe's client area in screen pixels, without window borders.
@@ -309,6 +315,8 @@ pub fn hotkey_lines(_flavour: Option<Flavour>, _port: u16, keys: &[(&str, &str)]
             let desc = match *p {
                 "riven/scan" => "grade the riven on screen",
                 "window/toggle" => "show or hide the window",
+                "relics/toggle" => "show or hide the best relics to take",
+                "pinned/toggle" => "show or hide the farming board over the game",
                 _ => "scan the reward screen",
             };
             format!("{k} -> {desc}")

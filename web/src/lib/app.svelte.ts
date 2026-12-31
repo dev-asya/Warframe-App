@@ -57,9 +57,25 @@ export async function poll() {
 // ------------------------------------------------------------------ the event stream
 
 let downTimer: ReturnType<typeof setTimeout> | null = null;
+let es: EventSource;
 
-export function connect() {
-  const es = new EventSource("/api/events");
+// With the window hidden nobody looks: the stream is closed, so the engine stops working out what
+// changed for it too, and shown again the page catches up. The game overlays do not need it.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    es.close();
+    if (downTimer) clearTimeout(downTimer);
+    downTimer = null;
+  } else {
+    clock.now = Date.now() / 1000;
+    connect(true);
+  }
+});
+
+/** Opens the event stream; `again` after a pause, when what the page shows may be old. */
+export function connect(again = false) {
+  es?.close();
+  es = new EventSource("/api/events");
   es.addEventListener("state", (e) => {
     if (downTimer) clearTimeout(downTimer);
     downTimer = null;
@@ -68,7 +84,8 @@ export function connect() {
     app.state = JSON.parse((e as MessageEvent).data);
     app.connected = true;
     // Back after the engine was gone: what the page shows may be old.
-    if (wasDown) emit("resync", {});
+    if (wasDown || again) emit("resync", {});
+    again = false;
   });
   const topics: Topic[] = ["account", "inventory", "catalog", "tasks", "world", "prices", "history", "rewards", "riven", "settings", "resync"];
   for (const topic of topics) {
@@ -135,4 +152,4 @@ export function closeDetails() {
 // One tick a second for every countdown.
 
 export const clock = $state({ now: Date.now() / 1000 });
-setInterval(() => (clock.now = Date.now() / 1000), 1000);
+setInterval(() => document.hidden || (clock.now = Date.now() / 1000), 1000);

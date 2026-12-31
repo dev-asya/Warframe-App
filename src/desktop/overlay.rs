@@ -76,7 +76,7 @@ impl Panel {
                 w
             }
         };
-        window.set_title("warframeproject overlay");
+        window.set_title("Warframe Farming Tracker overlay");
         window.set_decorated(false);
         window.set_resizable(false);
         window.set_app_paintable(true);
@@ -256,7 +256,12 @@ pub fn overlays(backend: Backend, state: Arc<App>) -> Overlays {
         state,
         strip: panel("warframeproject-rewards"),
         riven: panel("warframeproject-riven"),
+        relics: panel("warframeproject-relics"),
         screen: Box::new(move |ui_scale| screen(backend, ui_scale)),
+        pinned: panel("warframeproject-pinned"),
+        // The compositors differ in what they tell about the window in front.
+        away: || false,
+        board: overlay::Board::default(),
     }
 }
 

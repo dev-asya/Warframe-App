@@ -23,6 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_USER, WNDCLASSW,
 };
 
+use super::wide;
 use crate::app::App;
 use crate::tray_icon;
 
@@ -106,10 +107,6 @@ impl Drop for Tray {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
-
 unsafe fn create_icon() -> HICON {
     let size = tray_icon::SIZE as i32;
     let bgra = tray_icon::bgra32();
@@ -186,7 +183,7 @@ fn run_tray_thread(state: Arc<App>, visible: Arc<AtomicBool>, ready: std::sync::
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = hicon;
-        let tip = wide("warframeproject");
+        let tip = wide("Warframe Farming Tracker");
         let n = tip.len().min(nid.szTip.len());
         nid.szTip[..n].copy_from_slice(&tip[..n]);
 

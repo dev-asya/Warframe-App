@@ -5,4 +5,8 @@ import type { RolledStat } from "./RolledStat";
  * A riven to grade: the weapon, how many positives and negatives (3 and 1 when absent), and
  * the stats as the card shows them.
  */
-export type GradeRequest = { weapon: string, positives?: number, negatives?: number, stats: Array<RolledStat>, };
+export type GradeRequest = { weapon: string, positives?: number, negatives?: number, 
+/**
+ * The rank the values were read at; 8, the highest, when absent.
+ */
+rank?: number, stats: Array<RolledStat>, };

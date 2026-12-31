@@ -14,20 +14,16 @@
   import { fmt, wiki } from "../lib/format";
   import { loader } from "../lib/loader.svelte";
   import type { MarketHit } from "../types/MarketHit";
-  import type { RivenResult } from "../types/RivenResult";
   import type { Trade } from "../types/Trade";
   import type { TradeRow } from "../types/TradeRow";
 
   const page = loader<Trade>("trade", ["catalog", "inventory", "prices"]);
-  // The last riven, and its listings once they arrive.
-  const riven = loader<RivenResult | null>("riven/result", ["riven"]);
   const SORTS = [["plat", "Platinum"], ["ducats", "Ducats"], ["ratio", "Ducats per plat"]] as const;
   const KEY: Record<typeof st.sort, (r: TradeRow) => number> = {
     plat: (r) => (r.price || 0) * r.spare,
     ducats: (r) => (r.ducats || 0) * r.spare,
     ratio: (r) => r.ducatsPerPlat || 0,
   };
-  const gradeClass = (g: string | null | undefined) => (g?.[0] === "A" ? "a" : g?.[0] === "B" ? "b" : "c");
 
   // The price check: prices arrive in the background, so ask again until every row has one (or
   // a few tries passed). A newer query, or leaving the page, ends the older one's tries.
@@ -61,7 +57,6 @@
 <Page title="Market" {page}>
   {#snippet children(d)}
     {@const rows = [...d.rows].sort((a, b) => KEY[st.sort](b) - KEY[st.sort](a))}
-    {@const r = riven.data}
     <div class="page">
       <div class="page-head"><div><h1>Market</h1><p>Prices are the lowest sell and highest buy orders of players online on warframe.market.</p></div></div>
       <div class="grid cols-2">
@@ -108,33 +103,6 @@
               {/if}
             </tbody></table></div>
         </div>
-      </div>
-      <div class="card" style="margin-top:16px"><div class="card-head"><h2>Last riven</h2></div>
-        {#if !r || (!r.weapon && !r.error)}
-          <div class="empty"><b>No riven read yet</b>Open a riven in the game so its card shows (cycling it, or its own screen) and press the riven hotkey (F10 unless you changed it in Settings).</div>
-        {:else if r.error}
-          <div class="callout">{r.error}</div>
-        {:else}
-          {@const m = r.market}
-          {@const med = (k: "unrolled" | "rerolled") => { const v = r.traded?.[k]?.median; return v == null ? null : Math.round(Number(v)); }}
-          <div class="riv-head"><Art src={r.image} cls="lg" /><div class="grow"><div class="riv-weapon">{r.weapon}</div>
-            <div class="muted">{r.positives} positives{r.negatives ? " and 1 negative" : ""}{r.unread ? `, ${r.unread} not readable` : ""}. Read {new Date(r.t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}.</div></div>
-            {#if r.overall}<span class="riv-overall {gradeClass(r.overall)}" title="The average roll">{r.overall}</span>{/if}</div>
-          <div class="riv-stats">
-            {#each r.stats as g}
-              <div class="riv-stat"><span class="riv-grade {gradeClass(g.grade)}">{g.grade}</span>
-                <span class="grow"><b>{g.printed}</b> {g.stat}</span><span class="muted num">{g.deviation > 0 ? "+" : ""}{g.deviation.toFixed(1)}%</span>
-                <div class="riv-roll {gradeClass(g.grade)}"><i style:width="{Math.max(0, Math.min(100, (g.deviation + 10) * 5))}%"></i><b></b></div></div>
-            {/each}
-          </div>
-          <div class="figures" style="margin-top:16px">
-            <div><b>{#if m?.count}<Plat n={m.lowest} />{:else}–{/if}</b><span>{m ? `lowest of ${fmt(m.count)} listed with these positives` : r.marketError ? "warframe.market did not answer" : "looking up listings…"}</span></div>
-            <div><b>{#if m?.median != null}<Plat n={m.median} />{:else}–{/if}</b><span>median listing</span></div>
-            <div><b>{#if med("rerolled") != null}<Plat n={med("rerolled")} />{:else}–{/if}</b><span>sold lately, rerolled</span></div>
-            <div><b>{#if med("unrolled") != null}<Plat n={med("unrolled")} />{:else}–{/if}</b><span>sold lately, unrolled</span></div>
-          </div>
-          {#if m?.url}<p style="margin:10px 0 0"><a href={m.url} target="_blank" rel="noopener">See these listings on warframe.market</a></p>{/if}
-        {/if}
       </div>
     </div>
   {/snippet}

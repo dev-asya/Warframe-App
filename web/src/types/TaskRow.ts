@@ -5,7 +5,7 @@
  */
 export type TaskRow = { uid: string, 
 /**
- * "item", "mod", "arcane", "resource", or "unknown" for what the loaded data does not know.
+ * "item", "mod", "arcane", "resource", "syndicate", or "unknown" for what the loaded data does not know.
  */
 kind: string, name: string, image: string | null, sub: string, 
 /**

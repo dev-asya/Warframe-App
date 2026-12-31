@@ -11,7 +11,7 @@ use crate::{clock, now, world};
 /// parsed as options.
 #[cfg(unix)]
 fn notify_send_args<'a>(title: &'a str, body: &'a str) -> [&'a str; 7] {
-    ["-a", "warframeproject", "-t", "15000", "--", title, body]
+    ["-a", "Warframe Farming Tracker", "-t", "15000", "--", title, body]
 }
 
 /// Shows a desktop notification through `notify-send`, if it is installed.
@@ -123,7 +123,7 @@ mod tests {
     fn notify_send_uses_option_terminator() {
         assert_eq!(
             notify_send_args("-urgent", "-body"),
-            ["-a", "warframeproject", "-t", "15000", "--", "-urgent", "-body"]
+            ["-a", "Warframe Farming Tracker", "-t", "15000", "--", "-urgent", "-body"]
         );
     }
 

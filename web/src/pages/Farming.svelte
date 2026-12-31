@@ -1,5 +1,5 @@
-<!-- Farming tasks: a board of what the account shown is after - equipment, mods, arcanes and
-     resources - each card coloured by how far along it is (src/tasks.rs). A task's details open
+<!-- Farming tasks: a board of what the account shown is after - equipment, mods, arcanes,
+     resources and syndicate ranks - each card coloured by how far along it is (src/tasks.rs). A task's details open
      in the drawer. -->
 <script lang="ts" module>
   const st = $state({ query: "" });
@@ -7,7 +7,10 @@
 
 <script lang="ts">
   import Art from "../components/Art.svelte";
+  import FarmPlan from "../components/FarmPlan.svelte";
+  import MaterialPlan from "../components/MaterialPlan.svelte";
   import Page from "../components/Page.svelte";
+  import Ring from "../components/Ring.svelte";
   import RelicPlan from "../components/RelicPlan.svelte";
   import { act, api, isLoading } from "../lib/api";
   import { app, changed, openDetails } from "../lib/app.svelte";
@@ -80,9 +83,10 @@
       <div class="page-head"><div><h1>Farming</h1>
         <p>What you are farming, on one board and saved per account. Click a task for what it needs and where to get it.</p></div>
         <span class="grow"></span>
+        {#if app.state?.desktop && data.tasks.length}<button title="Also with its hotkey (see Settings)" onclick={() => act("pinned/toggle", {}, "Switched the farming board over the game. It hides while another window is in front of the game.")}>Show or hide over the game</button>{/if}
         {#if data.done}<button title="Take every finished task off the board" onclick={clearDone}>Clear done ({data.done})</button>{/if}
       </div>
-      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" bind:value={st.query} /></div>
+      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane, resource or syndicate" bind:value={st.query} /></div>
       {#if searchError}<div class="callout">{searchError}</div>
       {:else if found}
         {#if found.length}
@@ -97,7 +101,7 @@
         {/if}
       {/if}
       {#if !data.tasks.length}
-        <div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane or a resource, or choose “Add to farming” in any item’s details.</div>
+        <div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane, a resource or a syndicate, or choose “Add to farming” in the details of any item or syndicate.</div>
       {:else}
         <div class="task-legend">
           <span class="missing"><i></i>Missing parts or copies <b>{n("missing")}</b></span>
@@ -110,16 +114,17 @@
         <div class="task-board">
           {#each data.tasks as t (t.uid)}
             <button type="button" class="task-card {t.state}" onclick={() => openDetails("task:" + t.uid)}>
-              <span class="task-pic">{#if t.image}<img alt="" loading="lazy" decoding="async" src={artUrl(t.image, 60)} />{/if}</span>
+              <Ring share={t.need ? t.have / t.need : 0} px={76}><span class="task-pic">{#if t.image}<img alt="" loading="lazy" decoding="async" src={artUrl(t.image, 60)} />{/if}</span></Ring>
               <span class="task-body">
                 <span class="task-top"><span class="task-kind">{t.sub}</span><span class="task-state">{TASK_STATE[t.state] || t.state}</span></span>
                 <span class="task-name">{t.name}</span>
                 <span class="task-note">{t.note}</span>
-                <span class="bar thin"><i style:width="{t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0}%"></i></span>
               </span>
             </button>
           {/each}
         </div>
+        <FarmPlan />
+        <MaterialPlan />
         <RelicPlan />
       {/if}
     </div>

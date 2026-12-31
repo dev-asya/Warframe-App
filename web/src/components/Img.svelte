@@ -3,8 +3,9 @@
   import { artUrl } from "../lib/format";
   let { src, px, cls = "", title = "", alt = "" }: { src: string | null | undefined; px: number; cls?: string; title?: string; alt?: string } = $props();
   let gone = $state(false);
+  const picture = $derived(src);
   $effect(() => {
-    void src;
+    void picture;
     gone = false;
   });
 </script>

@@ -41,17 +41,19 @@ export const STATUS: Record<string, string> = { mastered: "Mastered", leveling: 
 export const TASK_STATE: Record<string, string> = { missing: "Missing", resources: "Needs resources", done: "Done" };
 export const TASK_PILL: Record<string, string> = { missing: "bad", resources: "amber", done: "good" };
 
+/** How far equipment is from being built (`View::readiness` in src/views.rs). */
+export const READINESS: Record<string, { text: string; pill: string; tone: string; title: string }> = {
+  ready: { text: "Ready to craft", pill: "good", tone: "lotus", title: "Its blueprint, every finished part, the resources and the equipment it takes are all in hand" },
+  short: { text: "Parts built, materials short", pill: "amber", tone: "amber", title: "Every part is finished, but resources, credits or equipment it takes are short" },
+  craft: { text: "Craft its parts first", pill: "amber", tone: "amber", title: "You hold every part, but some only as blueprints. Craft those first. A count set by hand is taken to be blueprints" },
+};
+
+/** Whether a part is held only as a blueprint that still has to be crafted. */
+export const uncrafted = (p: { need: number; have: number; crafted?: number | null }) => p.have >= p.need && p.crafted != null && p.crafted < p.need;
+
 /** "MR 16", "MR 16-18" (a badge's band), "Legendary 2", "MR ?". */
 export function rankText(a: { masteryRank: number | null; masteryRankMax: number | null }): string {
   if (a.masteryRank == null) return "MR ?";
   if (a.masteryRankMax != null && a.masteryRankMax !== a.masteryRank) return `MR ${a.masteryRank}-${a.masteryRankMax}`;
   return a.masteryRank > 30 ? `Legendary ${a.masteryRank - 30}` : `MR ${a.masteryRank}`;
-}
-
-export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number) {
-  let t: ReturnType<typeof setTimeout> | undefined;
-  return (...a: A) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...a), ms);
-  };
 }

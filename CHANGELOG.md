@@ -4,6 +4,75 @@
 
 ### Added
 
+- **A History page.** Platinum, credits, Endo, Ducats, Aya, Vitus Essence and mastery rank over
+  time, and the relics opened. The app adds a day whenever it reads an inventory or a profile. Your
+  statistics export from AlecaFrame (`alecaframeStatsExport.json`) fills in the days before that,
+  and brings every trade: platinum earned and spent, and a list to search. Importing a newer export
+  adds to the first, nothing counts twice, and the import can be removed again.
+- **Which relic to take.** When the game asks for a relic, before a fissure and between the rounds
+  of an endless one, a panel at the side lists the ones you hold for that tier: the most platinum
+  first, then any worth more ducats, each at the refinement you hold and as the average of one
+  opening. It also marks relics that drop parts your sets need. Ctrl+F9 starts or hides it, and it
+  can be moved or switched off in Settings.
+- **Grades and prices while you cycle a riven.** On the cycling screen the riven panel comes up by
+  itself, without F10, and stays until the card is gone. Each new roll is graded and set against
+  the roll before it, with what rivens with the positives of each are listed for. With an
+  inventory it also shows how often the riven was cycled, what the next cycle costs and the Kuva
+  you had. It can be switched off in Settings.
+- **A Helminth page.** The Warframes you have fed Helminth and the abilities they gave, the ones
+  left, which of them you own and can feed now, and the secretions feeding takes. A missing one goes
+  on the Farming page in one click. The memory scan reads it from the inventory's `InfestedFoundry`
+  section (the Warframes fed and the secretions held, nothing else in it); without that, tick them
+  off by hand. Parts of a Warframe not fed yet are no longer marked safe to sell, and a Warframe
+  that is fed and mastered counts as done on the Farming page.
+- **A Builds page.** Bring in a mod build from Overframe by copying its page in your browser and
+  pasting it, or put one together by name. It shows which mods and arcanes you own, which only need
+  ranking up and where the missing ones come from: drops, syndicates, Baro Ki'Teer, Arbitration
+  Honors, Nightwave and other shops. The missing ones can go on the Farming page, where What to
+  farm next now covers mods and arcanes too. The app itself never contacts Overframe.
+- **An Export build button for Overframe**, as a script for the Violentmonkey browser extension
+  (`userscripts/overframe-build-export.user.js`). It copies the build's mods and arcanes with their
+  ranks, its archon shards and its Helminth ability for the Builds page, and says so when what it
+  finds does not match the build. The page counts arcane copies for the build's own rank, shows
+  whether the Helminth ability is unlocked and which Warframe to feed for it, and how many of the
+  shards you hold loose. The Warframe and the shards can go on the Farming page.
+- **Every build keeps its Overframe link**, to open the page again. One can be added to a build that
+  has none, or changed.
+- **A Rivens page.** The rivens you own, each stat graded, from the inventory the memory scan or an
+  imported file holds. A form to check any other riven: pick the weapon and stats, type the
+  numbers at the card's rank, and see the grades, the possible range, what the weapon's rivens sold
+  for and what warframe.market lists with the same positives. Riven prices and disposition for
+  every weapon. The last riven read from the screen moved here from the Market page.
+- **What is safe to sell, on the Inventory page.** Blueprints and parts that cannot be traded are
+  marked once their equipment and everything built from it is mastered, and arcanes below the top
+  rank once you hold one at it. Not marked: what is pinned or on the Farming page, what a syndicate
+  rank still takes, and whatever the data does not settle. Arcanes show their platinum price, for
+  an unranked copy.
+- **Who each syndicate is and how to find it.** The Standing page has a short bio and the place
+  for each, and a syndicate's details add what unlocks it and how to earn its standing.
+- **A crafting tree for equipment whose ingredients are crafted too.** Item and farming details
+  show the whole recipe, with the recipe of each required weapon (Dual Skana for a Dark
+  Split-Sword), part, clan research item and alloy below it and what you hold on each line. Under
+  it is the total still needed for one build, required items included.
+- **Materials for everything on the Farming page.** All tasks added up into one list: what each
+  material is needed for, how much of what you hold to keep, how much is spare and how much is
+  still to find. A stack or crafted part that two tasks share is counted once, and equipment that
+  a build consumes (two Bronco Prime for an Akbronco Prime) is included down the chain. A goal set
+  for a resource is on top of what the builds take. Counts can be typed in right there. For
+  crafted resources still short (Fieldron, alloys) the list has their ingredients too.
+- **What to farm next, on the Farming page.** The places that bring the board closest to done:
+  first those that have everything a task still misses, then those with the most of it. Also the
+  tasks closest to done with what each misses, and what no planet has (relics, clan research,
+  Nightwave). What you hold goes to the task closest to done. Where a resource is found is what the
+  game's own description says; missing blueprints name the mission that drops them most often.
+- **The farming board over the game.** Ctrl+F7 (or the button on the Farming page) puts up what the
+  tasks closest to done still miss, which are done, and where to go next. It follows the board and
+  the inventory, lets clicks through, and sits at the right or left edge of the game. On Windows it
+  hides while another window is in front of the game.
+- **Syndicate ranks on the farming board.** Add a syndicate from the search or its details, and
+  the board follows what its next rank costs.
+- **A switch for reading the inventory** on the Farming and Inventory pages, with when it was last
+  read. Switching it on asks first, as in Settings.
 - **Relics to run, on the Farming page.** The parts the board's equipment still misses (after what
   you hold and what the foundry is crafting), and every relic that drops one: at each refinement
   you hold, or intact for relics to farm, most likely first, vaulted relics you do not hold last.
@@ -17,13 +86,57 @@
 - **Duviri picks on your farming board** are marked on the World page, with a link to the task.
 - **Copy a relic's name** from its details, to paste into the game's relic search.
 
+- **Sorting on the Foundry page**: by ingredient progress (blueprint, parts and resources, shown on
+  each card), name or mastery rank required, in either direction.
+- **More builds on the Foundry page** that the item data has no recipe for: fish trophies, quest
+  and assassination keys, the Ascaris Negator and others, from the game's own recipes.
+
 ### Changed
 
+- **The app is now called Warframe Farming Tracker**, and its program `warframe-farming-tracker`
+  (`.exe` on Windows). Its folders keep the old name, `warframeproject`, so settings, accounts, builds
+  and history carry over. The check for a newer version looks at this repository's releases instead
+  of the original Warframe-App's, which do not have this version's features.
+- **Lighter.** The game data takes less memory to load, and on Linux what loading took is handed
+  back afterwards. The Inventory, Prime sets, Relics and Market pages show prices that are still
+  coming in every three seconds instead of reloading for each one. With the window in the tray or
+  minimized the page stops working until it is shown again; the overlays and the inventory scan
+  carry on.
+- **A new look for the window and the overlays.** Dark blue instead of grey, ivory for what is
+  chosen and gold for what is worth doing now, in a new typeface, Mona Sans. The search, what the
+  engine is doing and the account moved to a bar at the top; the sidebar groups its pages and
+  shrinks to icons in a narrow window. Items have a larger picture, progress on the Overview and the
+  farming board is a ring, filters stay in view while a list scrolls, and details open in a panel of
+  their own. Over the game, "needed" and "vaulted" are tags. Text is bright
+  enough to read at a glance, small print included, and a thin outline sets the page off
+  from the sidebar. Boxes have tighter corners.
+
+- **"Rank up ready" means everything is there:** full standing, the items and the credits. With only
+  a part of it, a syndicate says which part is ready and what is still short.
+- **Fissures and World load sooner.** The world state is downloaded as the app starts, compressed,
+  and goes on downloading when you switch pages meanwhile (that used to start it over). An app
+  started again within the hour shows the last world state at once while the new one arrives.
+- **The memory scan runs only at a login and at loading screens.** It no longer runs when it is
+  switched on, when the app starts beside a running game, or at a mission's end screen.
 - **The drop tables come from WFCD's repository when drops.warframestat.us does not answer**,
   before the cached copy stands in.
 
 ### Fixed
 
+- **Equipment no longer reads as craftable when you only have the blueprints of its parts.** The
+  Foundry, Mastery and Overview pages and the item details counted a part's blueprint as the
+  finished part. "Ready to craft" now takes finished parts, the resources, the credits and the
+  equipment the build consumes; parts still to craft are outlined and the item says to craft them
+  first. The Farming page says so too, once nothing is left to farm.
+- **Riven grading of negative damage and companion weapons.** Guns can lose damage; that was
+  flagged as a misread sign. Sweeper, Burst Laser, Deconstructor and the Hound melee weapons were
+  graded with rifle values. Prime and other variants now find their weapon's riven prices.
+- **76 pieces of equipment took their blueprint for a resource**, and 75 of them were missing from
+  the Foundry page: Ack & Brunt, Ignis, Opticor, Nukor, Helios and other clan research, Grineer,
+  Corpus and Infested gear, and Zaw, Kitgun and K-Drive parts. Vinquibus counted as ready to build
+  without its blueprint.
+- **The Foundry page stopped at 300 items** without saying so; it now has a button for more, and
+  says when the filters hide what a search finds.
 - **Omnia fissures no longer count as taking Requiem relics.** They take Lith, Meso, Neo and Axi
   relics only. The Relics page and relic details said a Requiem relic could be cracked while an
   Omnia fissure was up, and the Fissures page counted and picked Requiem relics for Omnia

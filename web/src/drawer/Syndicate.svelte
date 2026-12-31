@@ -5,14 +5,16 @@
   import Plat from "../components/Plat.svelte";
   import { api } from "../lib/api";
   import { fmt } from "../lib/format";
+  import { rankStatus } from "../lib/standing";
   import { loader } from "../lib/loader.svelte";
   import type { OfferRow } from "../types/OfferRow";
   import type { SyndicateDetail } from "../types/SyndicateDetail";
   import Loading from "./Loading.svelte";
+  import TaskButton from "./TaskButton.svelte";
   import Top from "./Top.svelte";
 
   let { tag }: { tag: string } = $props();
-  const x = loader<SyndicateDetail>((signal) => api("syndicate?tag=" + encodeURIComponent(tag), undefined, signal), ["inventory", "prices"]);
+  const x = loader<SyndicateDetail>((signal) => api("syndicate?tag=" + encodeURIComponent(tag), undefined, signal), ["inventory", "prices", "tasks"]);
   // Prices arrive one by one from the market queue: look again while some are missing, for two
   // minutes at most.
   let tries = 0;
@@ -36,17 +38,34 @@
   {@const s = x.data}
   {@const priced = s.offers.filter((o) => o.available && o.perK != null)}
   {@const tradable = s.offers.filter((o) => o.slug)}
+  {@const up = s.known ? rankStatus(s) : null}
   {@const other = s.offers.filter((o) => !o.slug)}
   <Top />
   <div class="dhead"><Img src={s.rankIcon || s.icon} px={96} cls="gi" /><div class="grow">
     <h2>{s.name}</h2>
     <div class="row wrap"><span class="pill" style={s.colour ? `color:color-mix(in srgb, ${s.colour} 65%, #fff 35%);border-color:color-mix(in srgb, ${s.colour} 45%, transparent)` : null}>{s.rankName}</span>
-      {#if s.atCap}<span class="pill gold">Rank up ready</span>{/if}{#if s.full}<span class="pill warn">Full: spend some</span>{/if}</div></div></div>
+      {#if up}<span class="pill {up.cls}" title={up.title}>{up.text}</span>{/if}{#if s.full}<span class="pill warn">Full: spend some</span>{/if}</div></div></div>
+  {#if s.about}
+    <p class="syn-bio">{s.about.bio}</p>
+  {/if}
   <div class="kv">
     <div><span>Standing</span><b>{fmt(s.standing)}</b></div>
     <div><span>This rank</span><b>{s.steps ? `${s.progress} / ${s.size}` : s.size ? `${fmt(s.progress)} / ${fmt(s.size)}` : "–"}</b></div>
     <div><span>Best value</span><b>{priced.length ? `${priced[0].perK}p / 1k` : "–"}</b></div>
   </div>
+  {#if s.onBoard != null}
+    <div class="row wrap" style="margin-top:12px"><TaskButton uid={"syndicate:" + s.tag} onBoard={s.onBoard} ondone={() => x.refresh()} /></div>
+  {/if}
+  {#if s.next && !s.steps && (s.next.items.length || s.next.credits)}
+    <div class="dsec"><h2>{s.known ? "For the next rank" : "For the first rank"}, {s.next.name}</h2><div class="list">
+      {#each s.next.items as i}<div class="list-row"><Art src={i.image} cls="sm" /><div class="main"><div class="t">{i.name}</div></div><span class={!i.known ? "muted" : i.have >= i.count ? "lotus" : "warn-text"} title={i.known ? null : "Your inventory has not been read"}>{i.known ? fmt(i.have) : "?"} / {fmt(i.count)}</span></div>{/each}
+      {#if s.next.credits}<div class="list-row"><img alt="" width="34" height="34" src="icons/credits.png" /><div class="main"><div class="t">Credits</div></div><span class={s.next.creditsHeld == null ? "" : s.next.creditsHeld >= s.next.credits ? "lotus" : "warn-text"}>{s.next.creditsHeld == null ? "" : `${fmt(s.next.creditsHeld)} / `}{fmt(s.next.credits)}</span></div>{/if}
+    </div></div>
+  {/if}
+  {#if s.about?.place}
+    <div class="dsec"><h2>How to find them</h2>
+      <dl class="syn-find"><dt>Where</dt><dd>{s.about.place}</dd><dt>Unlock</dt><dd>{s.about.unlock}</dd><dt>Earn standing</dt><dd>{s.about.earn}</dd></dl></div>
+  {/if}
   {#if s.allies.length}
     <div class="dsec"><h2>Standing earned here also changes</h2><div class="chips">
       {#each s.allies as a}<span class="chip res" class:owned={a.share > 0}>{a.share > 0 ? "+" : "−"}{Math.abs(Math.round(a.share * 100))}% {a.name}</span>{/each}

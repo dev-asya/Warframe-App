@@ -25,6 +25,7 @@ use crate::db::Db;
 use crate::market::Market;
 use crate::ocr::image::Rgb;
 use crate::ocr::matcher::RewardMatch;
+use crate::ocr::riven::RivenRead;
 use crate::ocr::{self, reward, screenshot};
 use crate::rivens::{self, Graded};
 use crate::{history, notifier, now};
@@ -54,6 +55,16 @@ const SURE: f64 = 0.9;
 const REWARD_ATTEMPTS: usize = 6;
 /// While the prices are up, the screen is checked this often for the cards still being there.
 const CARDS_CHECK: Duration = Duration::from_millis(400);
+/// On the riven cycling screen: between two looks at the card, and once there was none for
+/// `RIVEN_GONE` looks in a row (a question over it, the roll's animation, or another screen).
+const RIVEN_POLL: Duration = Duration::from_millis(500);
+const RIVEN_IDLE_POLL: Duration = Duration::from_millis(1500);
+/// So many looks without a card take the panel down.
+const RIVEN_GONE: u32 = 4;
+/// So long without a card ends the watch.
+const RIVEN_GIVE_UP: Duration = Duration::from_secs(60);
+/// A card whose pixels did not change is read again this often all the same.
+const RIVEN_REREAD: Duration = Duration::from_secs(4);
 /// How long prices are waited for once the names are read: the choice timer is 15 s.
 const PRICES_WAIT: Duration = Duration::from_secs(6);
 
@@ -142,6 +153,134 @@ pub struct RivenResult {
     pub market_error: Option<String>,
     pub ocr: String,
     pub error: Option<String>,
+    /// On the cycling screen: the roll this one came after.
+    pub before: Option<RivenBefore>,
+    /// How often it was cycled: the inventory's count, and the cycles seen since.
+    pub cycles: Option<i64>,
+    /// The Kuva held when the inventory was read.
+    pub kuva: Option<i64>,
+}
+
+/// The roll a new one is compared with.
+#[derive(Clone, Debug, Default, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct RivenBefore {
+    pub t: f64,
+    pub stats: Vec<Graded>,
+    pub overall: Option<&'static str>,
+    pub market: Option<crate::market::RivenListings>,
+}
+
+impl RivenBefore {
+    pub fn of(r: &RivenResult) -> RivenBefore {
+        RivenBefore { t: r.t, stats: r.stats.clone(), overall: r.overall, market: r.market.clone() }
+    }
+}
+
+/// The riven being cycled. The game shows the newest roll in the middle of the screen; once the
+/// player has chosen, the one kept is there. So a third roll came after whichever was there last.
+#[derive(Default)]
+struct Cycling {
+    /// The screen is being watched.
+    running: bool,
+    /// The log says the screen was left; the next look without a card ends the watch.
+    leaving: bool,
+    /// No card was read yet since the watch began: it may be another riven of the same weapon.
+    opened: bool,
+    shown: Option<RivenResult>,
+    before: Option<RivenResult>,
+    cycles: Option<i64>,
+}
+
+/// What a reading of the card means.
+#[derive(Debug, PartialEq)]
+enum Card {
+    /// The roll already shown.
+    Same,
+    /// The same, with a stat the last reading had lost.
+    Fuller,
+    /// The roll before the last: the player kept it.
+    Kept,
+    NewRoll,
+    /// Another riven, or the first.
+    Another,
+}
+
+impl Cycling {
+    fn what(&self, r: &RivenResult) -> Card {
+        let same = |o: &Option<RivenResult>| {
+            o.as_ref().is_some_and(|o| o.weapon == r.weapon && rivens::same_roll(&o.stats, &r.stats))
+        };
+        if same(&self.shown) {
+            let had = self.shown.as_ref().map_or(0, |s| s.stats.len());
+            if r.stats.len() > had { Card::Fuller } else { Card::Same }
+        } else if same(&self.before) {
+            Card::Kept
+        } else if !self.opened && self.shown.as_ref().is_some_and(|s| s.weapon == r.weapon) {
+            Card::NewRoll
+        } else {
+            Card::Another
+        }
+    }
+
+    /// Takes a reading in; what to show for it. `cycles` is the inventory's count, asked for only
+    /// when another riven comes up.
+    fn take(&mut self, mut r: RivenResult, cycles: impl FnOnce() -> Option<i64>) -> (Card, RivenResult) {
+        let card = self.what(&r);
+        self.opened = false;
+        match card {
+            Card::Same => r = self.shown.clone().unwrap_or(r),
+            Card::Fuller => {}
+            Card::Kept => {
+                r = self.before.take().unwrap_or(r);
+                r.before = None;
+            }
+            Card::NewRoll => {
+                self.before = self.shown.take();
+                self.cycles = self.cycles.map(|n| n + 1);
+            }
+            Card::Another => {
+                self.before = None;
+                self.cycles = cycles();
+            }
+        }
+        if card != Card::Same {
+            r.before = self.before.as_ref().map(RivenBefore::of);
+            r.cycles = self.cycles;
+            self.shown = Some(r.clone());
+        }
+        (card, r)
+    }
+}
+
+/// Puts the listings found for the riven read at `t` where that riven is: `r` itself or the roll
+/// before it.
+fn put_listings(r: &mut RivenResult, t: f64, found: &Result<crate::market::RivenListings, String>) -> bool {
+    if r.t == t {
+        match found {
+            Ok(m) => r.market = Some(m.clone()),
+            Err(e) => r.market_error = Some(e.clone()),
+        }
+        return true;
+    }
+    match (r.before.as_mut().filter(|b| b.t == t), found) {
+        (Some(b), Ok(m)) => {
+            b.market = Some(m.clone());
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Whether two crops of the card differ by more than noise: bright pixels (its text) that came or
+/// went, more than 1 in 100.
+fn card_changed(a: &[Rgb], b: &[Rgb]) -> bool {
+    a.len() != b.len()
+        || a.iter().zip(b).any(|(a, b)| {
+            let (a, b) = (a.luma(), b.luma());
+            let differ = a.data.iter().zip(&b.data).filter(|(a, b)| (**a > 110) != (**b > 110)).count();
+            a.data.len() != b.data.len() || differ * 100 > a.data.len()
+        })
 }
 
 /// The pick worth the most platinum, the leftmost card on a tie. With no price known there is no
@@ -264,6 +403,7 @@ pub struct ScanService {
     bus: Bus,
     rewards: Mutex<Option<Arc<RewardResult>>>,
     riven: Mutex<Option<Arc<RivenResult>>>,
+    cycling: Mutex<Cycling>,
     /// One capture and OCR at a time, rewards and rivens alike.
     scan_lock: tokio::sync::Mutex<()>,
     reward_scan: Mutex<RewardScan>,
@@ -278,7 +418,7 @@ pub struct ScanService {
 }
 
 /// Runs blocking work (screen capture, OCR, files) on the blocking pool.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+pub(super) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("the scan hit a bug (see the app's log): {e}"))
 }
 
@@ -332,6 +472,7 @@ impl ScanService {
             bus: bus.clone(),
             rewards: Mutex::new(None),
             riven: Mutex::new(None),
+            cycling: Mutex::new(Cycling::default()),
             scan_lock: tokio::sync::Mutex::new(()),
             reward_scan: Mutex::new(RewardScan {
                 started: f64::NEG_INFINITY,
@@ -351,6 +492,27 @@ impl ScanService {
 
     pub fn riven(&self) -> Option<Arc<RivenResult>> {
         lock(&self.riven).clone()
+    }
+
+    // ------------------------------------------------------------ for the relic selection screen
+
+    /// Runs `work` as one of the tasks shutdown waits for.
+    pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
+        self.tasks.spawn(work);
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+
+    /// Waits for `time`; true when the app quits meanwhile.
+    pub async fn pause(&self, time: Duration) -> bool {
+        tokio::time::timeout(time, self.stop.cancelled()).await.is_ok()
+    }
+
+    /// The turn to capture and read the screen, one at a time.
+    pub async fn exclusive(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.scan_lock.lock().await
     }
 
     /// The interface scales to look for the reward cards at: EE.cfg's, then the one they were
@@ -762,7 +924,7 @@ impl ScanService {
         *lock(&self.riven) = Some(Arc::clone(&r));
         self.bus.publish(Topic::Riven, &*r);
         if self.settings.get().riven_overlay_enabled {
-            self.shell.send(UiEvent::Riven { result: Arc::clone(&r), fresh: true });
+            self.shell.send(UiEvent::Riven { result: Arc::clone(&r), fresh: true, stay: false });
         }
         r
     }
@@ -777,41 +939,58 @@ impl ScanService {
         let weapons = cat.riven_weapons();
         let read = blocking(move || {
             screenshot::capture(settings.screenshot_tool).and_then(|frame| {
-                let (r, text) = ocr::read_riven(&frame, &weapons, &scales)?;
-                Ok((frame, r, text))
+                let (r, text, centred) = ocr::read_riven(&frame, &weapons, &scales)?;
+                Ok((frame, r, text, centred))
             })
         })
         .await
         .and_then(|r| r);
-        let (frame, read, text) = match read {
+        let (frame, read, text, centred) = match read {
             Ok(r) => r,
             Err(e) => return self.riven_failed(None, "", e.to_string()),
         };
         ocr::archive("riven", frame, text.clone(), json!({"weapon": read.weapon, "stats": read.stats}));
+        let r = match self.grade_card(&read, &text).await {
+            Ok(r) => r,
+            Err((weapon, error)) => return self.riven_failed(weapon, &text, error),
+        };
+        // The cycling screen can be up before the log says so: from here on it is watched, and a
+        // card in the middle of any other screen keeps its panel until it is gone.
+        if centred {
+            self.on_riven_screen();
+        }
+        if centred && lock(&self.cycling).running {
+            return self.show_card(r, true).await;
+        }
+        let r = Arc::new(r);
+        self.publish_riven(&r, true, false);
+        self.find_riven_listings(&r);
+        r
+    }
+
+    /// Grades what was read off a card; else the weapon, if known, and what is wrong.
+    async fn grade_card(&self, read: &RivenRead, text: &str) -> Result<RivenResult, (Option<String>, String)> {
+        let cat = self.catalog.get();
         let Some(weapon) = read.weapon.clone() else {
-            return self.riven_failed(
-                None,
-                &text,
-                "No weapon name recognised. Open the riven so its card is visible.".into(),
-            );
+            return Err((None, "No weapon name recognised. Open the riven so its card is visible.".into()));
         };
         if read.stats.is_empty() {
-            return self.riven_failed(Some(weapon), &text, "No stat lines recognised on screen.".into());
+            return Err((Some(weapon), "No stat lines recognised on screen.".into()));
         }
         let Some(it) = cat.item_by_name(&weapon).filter(|i| i.disposition.is_some_and(|d| d != 0.0)) else {
-            return self.riven_failed(Some(weapon.clone()), &text, format!("No riven data for {weapon}."));
+            let error = format!("No riven data for {weapon}.");
+            return Err((Some(weapon), error));
         };
         // 2-3 positives and 0-1 negative; a stat line OCR lost is recovered from the values.
         let readings: Vec<(&str, f64, bool)> = read.stats.iter().map(|s| (s.stat, s.value, s.negative)).collect();
         let (pos, neg, unread) = rivens::infer_counts(it, &readings);
         let stats: Vec<Graded> =
             read.stats.iter().filter_map(|s| rivens::grade_roll(it, s.stat, s.value, pos, neg, s.negative)).collect();
-        let overall = (!stats.is_empty())
-            .then(|| rivens::grade_for(stats.iter().map(|g| g.deviation).sum::<f64>() / stats.len() as f64));
+        let overall = rivens::overall(&stats);
         // From the cache, read off the async threads; a stale copy is refreshed behind it.
-        let (name, platform) = (it.name.clone(), settings.platform);
+        let (name, platform) = (it.name.clone(), self.settings.get().platform);
         let traded = blocking(move || rivens::traded(&name, platform)).await.ok().flatten();
-        let r = Arc::new(RivenResult {
+        Ok(RivenResult {
             t: now(),
             weapon: Some(it.name.clone()),
             image: crate::gamedata::image_url(it.image.as_deref()),
@@ -821,51 +1000,224 @@ impl ScanService {
             stats,
             overall,
             traded,
-            ocr: tail(&text, 600),
+            ocr: tail(text, 600),
             ..Default::default()
-        });
-        *lock(&self.riven) = Some(Arc::clone(&r));
-        self.bus.publish(Topic::Riven, &*r);
-        if settings.riven_overlay_enabled {
-            self.shell.send(UiEvent::Riven { result: Arc::clone(&r), fresh: true });
+        })
+    }
+
+    fn publish_riven(&self, r: &Arc<RivenResult>, fresh: bool, stay: bool) {
+        *lock(&self.riven) = Some(Arc::clone(r));
+        self.bus.publish(Topic::Riven, &**r);
+        if self.settings.get().riven_overlay_enabled {
+            self.shell.send(UiEvent::Riven { result: Arc::clone(r), fresh, stay });
         }
-        self.find_riven_listings(&r, it.uid.clone());
+    }
+
+    // ------------------------------------------------------------ the cycling screen
+
+    /// The riven cycling screen is open: from now on every roll on it is graded and compared with
+    /// the one before it, until the card is gone. Only with a screenshot tool that is quick and
+    /// silent.
+    pub fn on_riven_screen(self: &Arc<Self>) {
+        let s = self.settings.get();
+        if !s.riven_overlay_enabled || !s.riven_overlay_auto || !screenshot::cheap(s.screenshot_tool) {
+            return;
+        }
+        {
+            let mut c = lock(&self.cycling);
+            c.leaving = false;
+            if c.running || self.stop.is_cancelled() {
+                return;
+            }
+            (c.running, c.opened) = (true, true);
+        }
+        let me = Arc::clone(self);
+        self.tasks.spawn(async move {
+            /// However the watch ends, the next screen starts a new one.
+            struct Ended(Arc<ScanService>);
+            impl Drop for Ended {
+                fn drop(&mut self) {
+                    lock(&self.0.cycling).running = false;
+                    self.0.shell.send(UiEvent::HideRiven);
+                }
+            }
+            let ended = Ended(me);
+            ended.0.watch_riven().await;
+        });
+    }
+
+    /// The log says that screen may have been left.
+    pub fn on_riven_screen_left(&self) {
+        lock(&self.cycling).leaving = true;
+    }
+
+    async fn watch_riven(self: &Arc<Self>) {
+        let mut last_card = Instant::now();
+        let mut misses = 0;
+        let mut up = false;
+        // The card as last read, and when.
+        let mut seen: Option<(Vec<Rgb>, Instant)> = None;
+        // A reading waiting for a second one to agree: the card turns over as it is dealt.
+        let mut pending: Option<RivenResult> = None;
+        loop {
+            let pause = if misses >= RIVEN_GONE { RIVEN_IDLE_POLL } else { RIVEN_POLL };
+            tokio::select! {
+                _ = self.stop.cancelled() => return,
+                _ = tokio::time::sleep(pause) => {}
+            }
+            let s = self.settings.get();
+            if !s.riven_overlay_enabled || !s.riven_overlay_auto {
+                return;
+            }
+            let one_scan_at_a_time = self.scan_lock.lock().await;
+            let (scales, weapons) = (self.ui_scales(), self.catalog.get().riven_weapons());
+            let had = seen.take();
+            // The panel stands beside the card, never on it (`overlay::riven`), so it stays up.
+            let look = blocking(move || -> Result<_> {
+                let frame = screenshot::capture(s.screenshot_tool)?;
+                let crops = ocr::riven_card_crops(&frame, &scales);
+                if let Some((old, at)) = had {
+                    if at.elapsed() < RIVEN_REREAD && !card_changed(&old, &crops) {
+                        return Ok((Some((old, at)), None));
+                    }
+                }
+                let read = ocr::read_riven_card(&frame, &weapons, &scales)?;
+                Ok((Some((crops, Instant::now())), Some((frame, read))))
+            })
+            .await
+            .and_then(|r| r);
+            drop(one_scan_at_a_time);
+            let (now_seen, read) = match look {
+                Ok(l) => l,
+                Err(e) => {
+                    self.accounts.event(&format!("The riven card could not be read: {e}"), "warn");
+                    return;
+                }
+            };
+            seen = now_seen;
+            let card = match read {
+                // The same picture as last time: that reading stands, for a card or for none.
+                None if misses > 0 => None,
+                None => match pending.take() {
+                    Some(r) => Some((r, true)),
+                    None => {
+                        last_card = Instant::now();
+                        lock(&self.cycling).leaving = false;
+                        continue;
+                    }
+                },
+                Some((frame, Some((read, text)))) if read.stats.len() >= 2 => {
+                    match self.grade_card(&read, &text).await {
+                        Ok(r) => {
+                            let agrees = pending
+                                .take()
+                                .is_some_and(|p| p.weapon == r.weapon && rivens::same_roll(&p.stats, &r.stats));
+                            let known = matches!(lock(&self.cycling).what(&r), Card::Same);
+                            if agrees && !known {
+                                // Kept for replaying a roll that was read wrong.
+                                ocr::archive("riven", frame, text, json!({"weapon": read.weapon, "stats": read.stats}));
+                            }
+                            Some((r, agrees || known))
+                        }
+                        Err(_) => None,
+                    }
+                }
+                Some(_) => None,
+            };
+            let Some((card, sure)) = card else {
+                pending = None;
+                misses += 1;
+                if misses == RIVEN_GONE && up {
+                    self.shell.send(UiEvent::HideRiven);
+                    up = false;
+                }
+                if lock(&self.cycling).leaving || last_card.elapsed() > RIVEN_GIVE_UP {
+                    return;
+                }
+                continue;
+            };
+            misses = 0;
+            last_card = Instant::now();
+            lock(&self.cycling).leaving = false;
+            if sure {
+                self.show_card(card, !up).await;
+                up = true;
+            } else {
+                pending = Some(card);
+            }
+        }
+    }
+
+    /// Shows a card read on the cycling screen, compared with the roll before it. One that is up
+    /// already is left alone unless `again`.
+    async fn show_card(self: &Arc<Self>, mut r: RivenResult, again: bool) -> Arc<RivenResult> {
+        const KUVA: &str = "/Lotus/Types/Items/MiscItems/Kuva";
+        let me = Arc::clone(self);
+        let shown = blocking(move || {
+            // The lock is not held while the inventory is looked at.
+            let another = matches!(lock(&me.cycling).what(&r), Card::Another);
+            let (_, view) = me.accounts.game_view();
+            r.kuva = view.inv.is_some().then(|| view.count(KUVA));
+            let held = r
+                .weapon
+                .as_deref()
+                .filter(|_| another)
+                .and_then(|w| rivens::cycles_of(&view.cat, view.inv.as_deref(), w, &r.stats));
+            lock(&me.cycling).take(r, || held)
+        })
+        .await;
+        let (card, r) = match shown {
+            Ok((card, r)) => (card, Arc::new(r)),
+            Err(e) => return self.riven_failed(None, "", e.to_string()),
+        };
+        if card != Card::Same || again {
+            self.publish_riven(&r, true, true);
+        }
+        if r.market.is_none() && card != Card::Same {
+            self.find_riven_listings(&r);
+        }
         r
     }
 
     /// Looks up rivens like `r` on warframe.market in the background and updates the result (and
     /// the panel, if it is still up) when the answer comes.
-    fn find_riven_listings(self: &Arc<Self>, r: &Arc<RivenResult>, uid: String) {
+    fn find_riven_listings(self: &Arc<Self>, r: &Arc<RivenResult>) {
         let positives: Vec<&'static str> =
             r.stats.iter().filter(|g| !g.negative).filter_map(|g| rivens::market_slug(g.stat)).collect();
         let (Some(weapon), false) = (r.weapon.clone(), positives.is_empty()) else { return };
+        let Some(uid) = self.catalog.get().item_by_name(&weapon).map(|it| it.uid.clone()) else { return };
         let (me, r) = (Arc::clone(self), Arc::clone(r));
         self.tasks.spawn(async move {
             // The panel shows the weapon's picture only from the art cache.
             if let Some(url) = r.image.clone() {
                 let _ = crate::art::get(&url, 128).await;
             }
-            let mut updated = (*r).clone();
             let listings = tokio::select! {
                 _ = me.stop.cancelled() => return,
-                listings = me.market.riven_listings(&uid, &weapon, &positives) => listings,
+                listings = me.market.riven_listings(&uid, &weapon, &positives) => listings.map_err(|e| format!("{e:#}")),
             };
-            match listings {
-                Ok(found) => updated.market = Some(found),
-                Err(e) => updated.market_error = Some(format!("{e:#}")),
-            }
-            let updated = Arc::new(updated);
             {
+                let mut c = lock(&me.cycling);
+                let Cycling { shown, before, .. } = &mut *c;
+                for o in shown.iter_mut().chain(before.iter_mut()) {
+                    put_listings(o, r.t, &listings);
+                }
+            }
+            let updated = {
                 let mut current = lock(&me.riven);
-                // A newer riven was read meanwhile: this answer belongs to the old one.
-                if current.as_ref().is_none_or(|c| c.t != r.t) {
+                // A newer riven was read meanwhile: this answer is the old one's, which the new
+                // one may be compared with.
+                let Some(mut updated) = current.as_deref().cloned() else { return };
+                if !put_listings(&mut updated, r.t, &listings) {
                     return;
                 }
+                let updated = Arc::new(updated);
                 *current = Some(Arc::clone(&updated));
-            }
+                updated
+            };
             me.bus.publish(Topic::Riven, &*updated);
             if me.settings.get().riven_overlay_enabled {
-                me.shell.send(UiEvent::Riven { result: updated, fresh: false });
+                me.shell.send(UiEvent::Riven { result: updated, fresh: false, stay: false });
             }
         });
     }
@@ -874,6 +1226,78 @@ impl ScanService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn roll(t: f64, stats: &[(&'static str, f64)]) -> RivenResult {
+        let stats = stats
+            .iter()
+            .map(|&(stat, value)| Graded {
+                stat,
+                value,
+                centre: 0.0,
+                deviation: 0.0,
+                grade: "B",
+                negative: false,
+                inverted: false,
+                printed: String::new(),
+                out_of_range: false,
+                sign_conflict: false,
+            })
+            .collect();
+        RivenResult { t, weapon: Some("Torid".into()), stats, ..Default::default() }
+    }
+
+    #[test]
+    fn a_new_roll_is_compared_with_the_one_that_was_kept() {
+        let a = || roll(1.0, &[("Damage", 200.0), ("Zoom", 50.0)]);
+        let b = || roll(2.0, &[("Multishot", 90.0), ("Recoil", -80.0)]);
+        let c = || roll(3.0, &[("Slash Damage", 100.0), ("Heat Damage", 80.0)]);
+        let none = || None;
+        let mut s = Cycling { opened: true, ..Default::default() };
+        let (card, r) = s.take(a(), || Some(4));
+        assert_eq!((card, r.cycles, r.before.is_none()), (Card::Another, Some(4), true));
+        let (card, r) = s.take(b(), none);
+        assert_eq!((card, r.cycles, r.before.map(|b| b.t)), (Card::NewRoll, Some(5), Some(1.0)));
+        assert_eq!(s.take(b(), none).0, Card::Same);
+        // The old one is kept, and the next roll is compared with it.
+        let (card, r) = s.take(a(), none);
+        assert_eq!((card, r.t, r.cycles, r.before.is_none()), (Card::Kept, 1.0, Some(5), true));
+        let (_, r) = s.take(c(), none);
+        assert_eq!((r.cycles, r.before.map(|b| b.t)), (Some(6), Some(1.0)));
+        // The new one is kept: it is in the middle already, and the next is compared with it.
+        let (_, r) = s.take(b(), none);
+        assert_eq!(r.before.map(|b| b.t), Some(3.0));
+        // The screen opened again, on another riven of the same weapon.
+        s.opened = true;
+        let (card, r) = s.take(a(), none);
+        assert_eq!((card, r.before.is_none(), r.cycles), (Card::Another, true, None));
+    }
+
+    #[test]
+    fn a_fuller_reading_replaces_a_partial_one() {
+        let mut s = Cycling { opened: true, ..Default::default() };
+        s.take(roll(1.0, &[("Damage", 200.0), ("Zoom", 50.0)]), || None);
+        let (card, r) = s.take(roll(2.0, &[("Damage", 200.0), ("Zoom", 50.0), ("Multishot", 90.0)]), || None);
+        assert_eq!((card, r.stats.len()), (Card::Fuller, 3));
+        assert_eq!(s.take(roll(3.0, &[("Damage", 200.0), ("Zoom", 50.0)]), || None).0, Card::Same);
+    }
+
+    #[test]
+    fn late_listings_reach_the_roll_they_are_for() {
+        let mut s = Cycling { opened: true, ..Default::default() };
+        s.take(roll(1.0, &[("Damage", 200.0)]), || None);
+        let (_, mut r) = s.take(roll(2.0, &[("Multishot", 90.0)]), || None);
+        let found = Ok(crate::market::RivenListings {
+            count: 3,
+            lowest: Some(40),
+            median: None,
+            lowest_online: None,
+            url: String::new(),
+        });
+        assert!(put_listings(&mut r, 1.0, &found));
+        assert!(r.market.is_none() && r.before.as_ref().is_some_and(|b| b.market.is_some()));
+        assert!(put_listings(&mut r, 2.0, &found) && r.market.is_some());
+        assert!(!put_listings(&mut r, 9.0, &found));
+    }
 
     #[test]
     fn older_reward_scan_cannot_finish_the_newer_scan() {

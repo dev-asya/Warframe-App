@@ -29,12 +29,18 @@ pub struct Manual {
     /// uid -> when it was marked
     #[serde(default)]
     pub mastered: IndexMap<String, f64>,
+    /// Warframe uid -> when it was ticked as fed to Helminth.
+    #[serde(default)]
+    pub fed: IndexMap<String, f64>,
     /// Pinned to the Overview: item, part or build uids, and relic names.
     #[serde(default)]
     pub pinned: Vec<String>,
     /// The farming board, in the order the tasks were added.
     #[serde(default)]
     pub tasks: Vec<Task>,
+    /// Mod builds to work towards (`builds.rs`), in the order they were added.
+    #[serde(default)]
+    pub builds: Vec<crate::builds::Build>,
     /// The farming planner's equipment goals up to 0.7.0. Read once and moved into `tasks`
     /// (`adopt_goals`); never written again.
     #[serde(default, skip_serializing)]

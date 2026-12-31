@@ -9,4 +9,9 @@ mastered: boolean | null,
  * Copies that builds still to make consume, down their chains (two Bronco Prime for an
  * Akbronco Prime).
  */
-keep: number, };
+keep: number, 
+/**
+ * Copies nothing needs any more (`selling.rs`): parts of mastered equipment that cannot be
+ * traded, and arcanes below a copy at the top rank.
+ */
+safe: number, };

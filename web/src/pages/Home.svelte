@@ -8,12 +8,14 @@
   import Icon from "../components/Icon.svelte";
   import Img from "../components/Img.svelte";
   import Plat from "../components/Plat.svelte";
+  import Ring from "../components/Ring.svelte";
   import TimeStrip from "../components/TimeStrip.svelte";
   import { act } from "../lib/api";
   import { changed, clock, openDetails } from "../lib/app.svelte";
   import { ago, epoch, fmt } from "../lib/format";
   import { ICON, mrBadge } from "../lib/game";
   import { every, loader } from "../lib/loader.svelte";
+  import { rankStatus } from "../lib/standing";
   import type { Fissures } from "../types/Fissures";
   import type { History } from "../types/History";
   import type { StandingView } from "../types/StandingView";
@@ -128,16 +130,19 @@
   {/if}
 
   <header class="status">
-    <span title={mr == null ? "Mastery rank: not known yet (it comes from the game log)" : `Mastery rank ${shown}`}>
-      <GameImg path={mr == null ? ICON.mastery : mrBadge(top)} px={52} cls="badge" /></span>
-    <div>
+    <Ring share={within} px={104} stroke={5} title="{Math.round(within * 100)}% of the way from {rankName(m.rank)} to {rankName(m.rank + 1)}">
+      <GameImg path={mr == null ? ICON.mastery : mrBadge(top)} px={64} cls="badge">
+        {#snippet instead()}<b class="ring-n">{shown}</b>{/snippet}
+      </GameImg>
+    </Ring>
+    <div class="who">
       <h1>{S.account.name || S.account.logName || "Tenno"}</h1>
       <div class="mr">
-        <span><b>{mr == null ? "MR ?" : `MR ${shown}`}</b></span>
-        <span title={breakdown}><b class="num">{fmt(toNext)}</b> mastery XP to {rankName(m.rank + 1)}</span>
-        <span class="bar lotus" title="{Math.round(within * 100)}% of the way from {rankName(m.rank)} to {rankName(m.rank + 1)}"><i style:width="{(within * 100).toFixed(1)}%"></i></span>
+        <span title={mr == null ? "Not known yet (it comes from the game log)" : ""}><b>{mr == null ? "Mastery rank unknown" : `Mastery rank ${shown}`}</b></span>
+        <span title={breakdown}><b class="num">{fmt(toNext)}</b> XP to {rankName(m.rank + 1)}</span>
         <span><b class="num">{fmt(S.mastered)}</b> of {fmt(S.total)} items mastered</span>
       </div>
+      {#if hint}<p class="status-hint">{hint}</p>{/if}
     </div>
     {#if purse.length}
       <div class="purse">
@@ -145,7 +150,6 @@
       </div>
     {/if}
   </header>
-  {#if hint}<p class="overview-foot">{hint}</p>{/if}
 
   <div class="timeline">
     <Card title="Next hours" link="world">
@@ -241,7 +245,7 @@
           {#if rankUps.length}
             <div class="chips" style="margin:0 0 10px">
               {#each rankUps as r (r.tag)}
-                <button type="button" class="chip" class:open={r.atCap} onclick={() => openDetails("syndicate:" + r.tag)}><Img src={r.rankIcon || r.icon} px={18} cls="gi" />{r.name}: {r.atCap ? "rank up ready" : "full, spend some"}</button>
+                <button type="button" class="chip" class:open={r.ready === "ready"} onclick={() => openDetails("syndicate:" + r.tag)}><Img src={r.rankIcon || r.icon} px={18} cls="gi" />{r.name}: {r.atCap ? (rankStatus(r)?.text ?? "standing full").replace(/^./, (c) => c.toLowerCase()) : "full, spend some"}</button>
               {/each}
             </div>
           {/if}
@@ -284,7 +288,7 @@
                 <div class="main"><div class="t">{p.name}</div>
                   {#if p.need > 0 && p.unit !== "held"}<div class="bar thin" style="margin-top:6px"><i style:width="{Math.min(100, (100 * p.have) / p.need).toFixed(0)}%"></i></div>{/if}
                 </div>
-                <span class="num {p.need > 0 && p.have >= p.need ? 'good' : 'muted'}">{p.unit === "held" ? `${fmt(p.have)} held${p.need ? `, need ${p.need}` : ""}` : `${p.have} of ${p.need} ${p.unit}`}</span>
+                <span class="num {p.need > 0 && p.have >= p.need && !p.toCraft ? 'good' : 'muted'}">{p.unit === "held" ? `${fmt(p.have)} held${p.need ? `, need ${p.need}` : ""}` : `${p.have} of ${p.need} ${p.unit}${p.toCraft ? `, ${p.toCraft} to craft` : ""}`}</span>
               {/snippet}
               {#if p.open}<button type="button" class="list-row click" onclick={() => openDetails(p.key)}>{@render pinned()}</button>
               {:else}<div class="list-row">{@render pinned()}</div>{/if}

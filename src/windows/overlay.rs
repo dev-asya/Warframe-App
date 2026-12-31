@@ -22,14 +22,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
+use super::wide;
 use crate::overlay::Drawn;
 
 /// The extended styles every overlay window has.
 pub const STYLES: u32 = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // A click (there should be none: the window is transparent to them) never activates it.
@@ -60,7 +57,7 @@ pub struct LayeredWindow {
 impl LayeredWindow {
     pub fn new() -> Result<LayeredWindow> {
         let class = wide("warframeproject_overlay");
-        let title = wide("warframeproject overlay");
+        let title = wide("Warframe Farming Tracker overlay");
         // SAFETY: the class and title strings outlive the calls; registering the class twice
         // fails harmlessly (the first registration stays).
         let hwnd = unsafe {

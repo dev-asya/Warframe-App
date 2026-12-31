@@ -21,11 +21,18 @@ pub enum UiEvent {
     },
     HideRewards,
     /// A riven read; `fresh` is false when only its market listings arrived.
+    /// With `stay` it is up until `HideRiven`.
     Riven {
         result: Arc<RivenResult>,
         fresh: bool,
+        stay: bool,
     },
+    HideRiven,
+    /// The held relics to take, over the relic selection screen; `None` takes them down.
+    Relics(Option<Arc<crate::recommend::RelicAdvice>>),
     TestOverlay,
+    /// The farming board over the game: put up or brought up to date, or (`None`) taken down.
+    Pinned(Option<Arc<crate::pinned::PinnedList>>),
     /// Hide the overlays before a screenshot, so a scan never reads our own text; acknowledged
     /// on the sender once they are gone.
     HideForCapture(tokio::sync::oneshot::Sender<()>),

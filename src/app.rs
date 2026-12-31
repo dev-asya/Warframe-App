@@ -10,40 +10,41 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use serde_json::Value;
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::bus::Bus;
+use crate::bus::{Bus, Message, Topic};
 use crate::config::Settings;
 use crate::db::{Db, Legacy};
 use crate::difflib::py_round;
 use crate::eelog::{self, LogEvent};
-use crate::market::Market;
+use crate::market::{Market, RivenListings};
 use crate::rivens::{self, Graded};
 use crate::services::accounts::{AccountRow, AccountService, Event, ShownAccount};
 use crate::services::catalog::CatalogStore;
 use crate::services::gamelog::LogService;
-use crate::services::lock;
 use crate::services::memscan::MemscanService;
 use crate::services::memscan::MemscanStatus;
 use crate::services::notifications::Notifications;
+use crate::services::relic_screen::RelicScreenService;
 use crate::services::scans::{RewardResult, RivenResult, ScanService};
 use crate::services::settings::SettingsStore;
 use crate::services::shell::{Shell, UiEvent};
 use crate::services::world::WorldService;
+use crate::services::{blocking, lock};
 use crate::sources::Currencies;
 use crate::views::{
     Collection, Detail, DetailAnswer, MasteryProgress, PendingBuild, PinnedRow, RelicPick, TaskRef, TradeRow,
 };
 use crate::watch::Wakeups;
-use crate::{UserError, compositor, net, now, ocr, standing, tasks, update, world};
+use crate::{UserError, compositor, net, now, ocr, pinned, standing, tasks, update, world};
 
 /// What the summary says about the helper programs is looked up again after this long.
 const TOOLS_MAX_AGE: f64 = 30.0;
@@ -64,6 +65,7 @@ pub struct App {
     pub world: Arc<WorldService>,
     pub log: Arc<LogService>,
     pub scans: Arc<ScanService>,
+    relic_screen: Arc<RelicScreenService>,
     pub memscan: Arc<MemscanService>,
     notifications: Arc<Notifications>,
     /// The background work that must finish before the app ends (it saves what it holds).
@@ -75,15 +77,12 @@ pub struct App {
     tools: Mutex<(f64, Option<ToolsView>)>,
     /// The watched inventory file and the token that stops its watcher.
     inventory_watch: Mutex<Option<CancellationToken>>,
+    /// Ends keeping the farming board over the game up to date; none while it is not up.
+    pinned: Mutex<Option<CancellationToken>>,
     /// When this run of the app started: the reward session counts from here.
     started: f64,
     /// The port the API listens on in this run (a changed setting takes effect at the next start).
     port: u16,
-}
-
-/// Runs blocking work on the blocking pool; a panic in it (a bug) becomes an error.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("{e}"))
 }
 
 impl App {
@@ -130,6 +129,12 @@ impl App {
             tasks.clone(),
             stop.clone(),
         ));
+        let relic_screen = Arc::new(RelicScreenService::new(
+            Arc::clone(&settings),
+            Arc::clone(&accounts),
+            Arc::clone(&shell),
+            Arc::clone(&scans),
+        ));
         let memscan = Arc::new(MemscanService::new(
             Arc::clone(&settings),
             Arc::clone(&accounts),
@@ -150,6 +155,7 @@ impl App {
             accounts,
             world,
             log,
+            relic_screen,
             scans,
             memscan,
             notifications,
@@ -158,6 +164,7 @@ impl App {
             update: Mutex::new(None),
             tools: Mutex::new((f64::NEG_INFINITY, None)),
             inventory_watch: Mutex::new(None),
+            pinned: Mutex::new(None),
             started: now(),
             port,
         }))
@@ -217,7 +224,6 @@ impl App {
                 }
             });
         }
-        self.memscan.at_startup();
         // The first look waits for the log to be read back: an import goes to the account shown.
         self.watch_inventory_file(Duration::from_secs(10));
     }
@@ -289,12 +295,11 @@ impl App {
                 self.accounts.on_login(&name, live, self.log.modified());
                 if live {
                     // The inventory can be overwritten shortly after it arrives.
-                    self.memscan.schedule(Duration::from_secs(3), 2);
+                    self.memscan.schedule(Duration::from_secs(3), true);
                 }
             }
             LogEvent::Replayed => {
                 self.accounts.follow_game(false, self.log.modified());
-                self.memscan.after_replay();
             }
             LogEvent::Account(id, name) => self.accounts.on_account_line(&id, name.as_deref()),
             LogEvent::Candidate(id, sure, line) => self.accounts.on_candidate(id, sure, line),
@@ -302,7 +307,11 @@ impl App {
             LogEvent::Duviri(offers) => self.accounts.on_duviri(offers),
             LogEvent::RewardScreen => self.scans.on_reward_screen(),
             LogEvent::RewardScreenClosed => self.scans.on_reward_screen_closed(),
-            LogEvent::Sync => self.memscan.schedule(Duration::from_secs(3), 2),
+            LogEvent::RivenScreen => self.scans.on_riven_screen(),
+            LogEvent::RivenScreenLeft => self.scans.on_riven_screen_left(),
+            LogEvent::RelicScreen => self.relic_screen.on_opened(),
+            LogEvent::RelicScreenLeft => self.relic_screen.on_left(),
+            LogEvent::Loading => self.memscan.schedule(Duration::from_secs(3), true),
             LogEvent::Active => {}
         }
     }
@@ -650,17 +659,42 @@ impl App {
         // A missing count means the common 3+1, but a legitimate 0 negatives must stay 0, or a
         // 3+0 riven is graded against the wrong multiplier.
         let (pos, neg) = (body.positives.unwrap_or(3), body.negatives.unwrap_or(1));
+        let scale = rivens::rank_scale(body.rank.unwrap_or(8));
         let graded: Vec<Graded> = body
             .stats
             .iter()
-            .filter_map(|st| rivens::grade_roll(it, &st.stat, st.value, pos, neg, st.negative))
+            .filter_map(|st| rivens::grade_scaled(it, &st.stat, st.value, pos, neg, st.negative, scale))
             .collect();
         Ok(RivenGrades {
             weapon: it.name.clone(),
             disposition: it.disposition.map(|d| py_round(d, 3)),
             dots: it.dispo_dots,
+            overall: rivens::overall(&graded),
             stats: graded,
         })
+    }
+
+    /// The rivens in the inventory, graded.
+    pub fn owned_rivens(&self) -> rivens::OwnedRivens {
+        let view = self.accounts.view();
+        rivens::owned(&view.cat, view.inv.as_deref())
+    }
+
+    /// What warframe.market lists for rivens of a weapon with at least these positives.
+    pub async fn riven_listings(&self, body: &ListingsRequest) -> Result<RivenListings> {
+        let cat = self.catalog.get();
+        let it = cat
+            .item_by_name(&body.weapon)
+            .filter(|i| i.disposition.is_some_and(|d| d != 0.0))
+            .ok_or_else(|| UserError::new("No riven data for that weapon."))?;
+        let positives: Vec<&str> = body.positives.iter().filter_map(|s| rivens::market_slug(s)).collect();
+        if positives.is_empty() || positives.len() != body.positives.len() || positives.len() > 3 {
+            return Err(UserError::new("Pick one to three positive stats to look for.").into());
+        }
+        self.market
+            .riven_listings(&it.uid, &it.name, &positives)
+            .await
+            .map_err(|e| UserError::new(format!("No listings: {e:#}")).into())
     }
 
     pub fn rewards(&self) -> Option<Arc<RewardResult>> {
@@ -708,6 +742,69 @@ impl App {
         Ok(())
     }
 
+    /// Lists the held relics worth most over the relic selection screen without waiting for the
+    /// log, or takes the list down.
+    pub fn toggle_relics(&self) -> Result<()> {
+        if !self.shell.present() {
+            return Err(UserError::new("The overlay only exists in the desktop app.").into());
+        }
+        self.relic_screen.toggle();
+        Ok(())
+    }
+
+    /// Puts the farming board up over the game, or takes it down. While it is up it follows the
+    /// board and the inventory.
+    pub fn toggle_pinned(self: &Arc<Self>) -> Result<()> {
+        if !self.shell.present() {
+            return Err(UserError::new("The overlay only exists in the desktop app.").into());
+        }
+        let mut up = lock(&self.pinned);
+        if let Some(stop) = up.take() {
+            stop.cancel();
+            self.shell.send(UiEvent::Pinned(None));
+            return Ok(());
+        }
+        let stop = self.stop.child_token();
+        *up = Some(stop.clone());
+        // Listening only while it is up: the summary is computed only while somebody listens.
+        let changes = self.bus.subscribe();
+        self.runtime.spawn(Arc::clone(self).keep_pinned(changes, stop));
+        Ok(())
+    }
+
+    async fn keep_pinned(self: Arc<Self>, mut changes: broadcast::Receiver<Arc<Message>>, stop: CancellationToken) {
+        let mut shown = None;
+        loop {
+            let me = Arc::clone(&self);
+            let Ok(list) = blocking(move || pinned::list(&me.accounts.view())).await else { return };
+            if shown.as_ref() != Some(&list) {
+                let up = lock(&self.pinned);
+                // Taken down while this was worked out: it must not come back.
+                if stop.is_cancelled() {
+                    return;
+                }
+                self.shell.send(UiEvent::Pinned(Some(Arc::new(list.clone()))));
+                drop(up);
+                shown = Some(list);
+            }
+            loop {
+                let change = tokio::select! {
+                    _ = stop.cancelled() => return,
+                    change = changes.recv() => change,
+                };
+                match change {
+                    Ok(m) if matches!(m.topic, Topic::Tasks | Topic::Inventory | Topic::Catalog | Topic::Account) => {
+                        break;
+                    }
+                    Ok(_) => {}
+                    // Fell behind: look again.
+                    Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        }
+    }
+
     /// Scans the reward screen without waiting for it (the tray's menu, from any thread).
     pub fn scan_rewards_later(self: &Arc<Self>) {
         let scans = Arc::clone(&self.scans);
@@ -725,10 +822,17 @@ impl App {
     /// The port hotkeys call and the keys. The compositor's binds are kept in its config and
     /// outlive this run, so they call the port of the settings (which the next start binds); the
     /// keys Windows lends the app last only this run, so they call the port bound now.
-    fn hotkey_keys(&self) -> (u16, [(String, &'static str); 3]) {
+    fn hotkey_keys(&self) -> (u16, [(String, &'static str); 5]) {
         let s = self.settings.get();
         let port = if cfg!(windows) { self.port } else { s.port };
-        (port, [(s.hotkey_rewards, "rewards/scan"), (s.hotkey_riven, "riven/scan"), (s.hotkey_window, "window/toggle")])
+        let keys = [
+            (s.hotkey_rewards, "rewards/scan"),
+            (s.hotkey_riven, "riven/scan"),
+            (s.hotkey_window, "window/toggle"),
+            (s.hotkey_pinned, "pinned/toggle"),
+            (s.hotkey_relics, "relics/toggle"),
+        ];
+        (port, keys)
     }
 
     pub fn hotkeys(&self) -> Hotkeys {
@@ -967,6 +1071,8 @@ pub struct RivenGrades {
     pub disposition: Option<f64>,
     pub dots: Option<i64>,
     pub stats: Vec<Graded>,
+    /// The grade of the average roll.
+    pub overall: Option<&'static str>,
 }
 
 /// The hotkeys as the compositor would bind them, for Settings.
@@ -1000,8 +1106,20 @@ pub struct GradeRequest {
     #[serde(default)]
     #[ts(optional)]
     pub negatives: Option<u8>,
+    /// The rank the values were read at; 8, the highest, when absent.
+    #[serde(default)]
+    #[ts(optional)]
+    pub rank: Option<u8>,
     #[serde(default)]
     pub stats: Vec<RolledStat>,
+}
+
+/// Rivens to look up on warframe.market: the weapon, and the positive stats they must have.
+#[derive(serde::Deserialize, TS)]
+#[ts(export)]
+pub struct ListingsRequest {
+    pub weapon: String,
+    pub positives: Vec<String>,
 }
 
 #[derive(serde::Deserialize, TS)]

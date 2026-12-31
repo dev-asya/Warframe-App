@@ -37,7 +37,10 @@ pub struct PartView {
     pub uid: String,
     pub name: String,
     pub need: i64,
+    /// Held in any form: blueprints and crafted copies together.
     pub have: i64,
+    /// Of a part crafted from a blueprint: the finished copies held (`View::crafted`).
+    pub crafted: Option<i64>,
     pub slug: Option<String>,
     pub price: Option<i64>,
     pub ducats: Option<i64>,
@@ -128,6 +131,9 @@ pub struct InventoryRow {
     /// Copies that builds still to make consume, down their chains (two Bronco Prime for an
     /// Akbronco Prime).
     pub keep: i64,
+    /// Copies nothing needs any more (`selling.rs`): parts of mastered equipment that cannot be
+    /// traded, and arcanes below a copy at the top rank.
+    pub safe: i64,
 }
 
 #[derive(Serialize, TS)]
@@ -204,9 +210,10 @@ pub struct MasteryRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parts: Option<Vec<MasteryPart>>,
+    /// "ready", "short", "craft" or "missing" (`View::readiness`).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub buildable: Option<bool>,
+    pub readiness: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub requires: Option<Vec<String>>,
@@ -221,6 +228,8 @@ pub struct MasteryPart {
     pub name: String,
     pub need: i64,
     pub have: i64,
+    /// As `PartView::crafted`.
+    pub crafted: Option<i64>,
     pub vaulted: bool,
     pub image: Option<String>,
 }
@@ -272,7 +281,12 @@ pub struct CraftableRow {
     pub have: i64,
     pub need: i64,
     pub complete: bool,
+    /// Everything the build takes is in hand: `readiness` is "ready".
     pub buildable: bool,
+    /// "ready", "short", "craft" or "missing" (`View::readiness`).
+    pub readiness: &'static str,
+    /// How much of everything the build takes is held, 0 to 1 (`progress_of`).
+    pub progress: f64,
 }
 
 #[derive(Serialize, TS)]
@@ -293,6 +307,8 @@ pub struct CraftRow {
     pub have: usize,
     pub need: usize,
     pub buildable: bool,
+    /// As `CraftableRow::progress`.
+    pub progress: f64,
     pub parts: Vec<CraftPart>,
 }
 
@@ -315,6 +331,7 @@ pub struct FoundryView {
 /// Something pinned to the Overview, with how far along it is.
 #[derive(Serialize, TS)]
 #[ts(export)]
+#[serde(rename_all = "camelCase")]
 pub struct PinnedRow {
     pub key: String,
     /// "item", "part", "relic" or "build".
@@ -329,6 +346,8 @@ pub struct PinnedRow {
     pub have: i64,
     pub need: i64,
     pub unit: &'static str,
+    /// Of equipment: parts held only as blueprints, to craft before it can be built.
+    pub to_craft: i64,
 }
 
 #[derive(Serialize, TS)]
@@ -508,7 +527,8 @@ pub struct ItemDetail {
     pub set_slug: Option<String>,
     pub set_price: Option<i64>,
     pub parts: Vec<DetailPart>,
-    pub buildable: bool,
+    /// "ready", "short", "craft" or "missing" (`View::readiness`).
+    pub readiness: &'static str,
     pub recipes_available: bool,
     pub drops: Vec<Drop>,
     pub drop_coverage: DropCoverage,
@@ -518,6 +538,8 @@ pub struct ItemDetail {
     /// Copies the builds still to make consume, down their chains.
     pub keep: i64,
     pub resources: Vec<Ingredient>,
+    /// The crafting tree, when something it takes is crafted itself.
+    pub craft: Option<crate::crafting::CraftPlan>,
     pub disposition: Option<f64>,
     pub dots: Option<i64>,
     #[serde(flatten)]
@@ -533,6 +555,8 @@ pub struct DetailPart {
     pub name: String,
     pub need: i64,
     pub have: i64,
+    /// As `PartView::crafted`.
+    pub crafted: Option<i64>,
     pub slug: Option<String>,
     pub price: Option<i64>,
     pub ducats: Option<i64>,
@@ -764,6 +788,22 @@ pub(crate) fn match_rank(name: &str, q: &str, tokens: &[&str]) -> Option<u8> {
     n.contains(q).then_some(3)
 }
 
+/// The copies of a part held only as blueprints that a build still needs crafted.
+fn to_craft(p: &PartView) -> i64 {
+    p.crafted.map_or(0, |crafted| (p.have.min(p.need) - crafted).max(0))
+}
+
+/// How far along a build is, 0 to 1, from (held, needed) of each blueprint, part, item and
+/// resource it takes. Each counts the same, so 7,500 Salvage does not drown out one Forma.
+fn progress_of(needs: impl Iterator<Item = (i64, i64)>) -> f64 {
+    let (mut sum, mut n) = (0.0, 0);
+    for (have, need) in needs {
+        sum += if need > 0 { (have as f64 / need as f64).clamp(0.0, 1.0) } else { 1.0 };
+        n += 1;
+    }
+    if n == 0 { 0.0 } else { sum / f64::from(n) }
+}
+
 impl View {
     /// The recipe that crafts a part from its blueprint: keyed by the blueprint, making the
     /// component. A prime weapon part drops ready-made and has none.
@@ -791,7 +831,7 @@ impl View {
     }
 
     /// A resource something consumes, with what is held when anything has counted it.
-    fn ingredient(&self, uid: &str, name: &str, count: i64) -> Ingredient {
+    pub(crate) fn ingredient(&self, uid: &str, name: &str, count: i64) -> Ingredient {
         Ingredient {
             uid: uid.to_string(),
             name: name.to_string(),
@@ -919,29 +959,32 @@ impl View {
 
     /// Everything in the inventory: equipment and every counted stack, with a name, a picture,
     /// the kind it is filed under and, for what can be traded, its cached price and ducats.
-    /// Prices are never requested from here: a page of 1,300 rows would flood the queue.
+    /// Only arcanes ask for a fresh price: a page of 1,300 rows would flood the queue.
     pub fn inventory(&self) -> InventoryView {
         let Some(inv) = self.inv.as_deref() else {
             return InventoryView { items: Vec::new(), source: None, imported: None, currencies: None };
         };
         let consumers = self.consumers();
+        let selling = crate::selling::Selling::new(self);
         let mut rows: Vec<InventoryRow> = Vec::new();
         let mut row = |uid: &str, count: i64| {
             let (name, kind, image) = self.inventory_entry(uid);
             let slug = self.market.slug_for(Some(uid), None, Some(&name));
             let known = slug.as_deref().is_some_and(|s| self.market.name(s).is_some());
             let slug = slug.filter(|_| known);
+            let arcane = kind == "Arcanes";
             rows.push(InventoryRow {
                 uid: uid.to_string(),
                 name,
                 kind,
                 count,
                 image,
-                price: self.price(slug.as_deref(), false),
+                price: self.price(slug.as_deref(), arcane),
                 ducats: self.market.ducats(slug.as_deref()),
                 slug,
                 mastered: self.cat.items.get(uid).map(|it| self.item_status(it).status == "mastered"),
                 keep: self.copies_to_keep(uid, &consumers),
+                safe: selling.safe(uid, count),
             });
         };
         for (uid, e) in &inv.equipment {
@@ -959,6 +1002,32 @@ impl View {
             imported: Some(inv.imported),
             currencies: Some(inv.currencies()),
         }
+    }
+
+    /// An account's trades with their pictures. A name not in the game data (a riven's, which
+    /// begins with its weapon) falls back to the picture of what it begins with.
+    pub fn trades(&self, trades: Vec<crate::timeline::Trade>) -> Vec<crate::timeline::PastTrade> {
+        let mut known: HashMap<String, Option<String>> = HashMap::new();
+        let mut items = |side: Vec<crate::timeline::Traded>| {
+            side.into_iter()
+                .map(|i| {
+                    let find = || self.inventory_entry(&i.uid).2.or_else(|| self.cat.art_by_name(&i.name));
+                    let image = known.entry(i.uid.clone()).or_insert_with(find).clone();
+                    crate::timeline::TradedItem { uid: i.uid, name: i.name, count: i.count, rank: i.rank, image }
+                })
+                .collect::<Vec<_>>()
+        };
+        trades
+            .into_iter()
+            .map(|t| crate::timeline::PastTrade {
+                t: t.t,
+                kind: t.kind,
+                partner: t.partner,
+                platinum: t.platinum,
+                given: items(t.given),
+                received: items(t.received),
+            })
+            .collect()
     }
 
     /// (name, kind, picture) for anything an inventory holds: the catalog's names for equipment,
@@ -1027,6 +1096,7 @@ impl View {
     }
 
     pub fn part_views(&self, it: &Item, request_price: bool) -> Vec<PartView> {
+        let main = format!("{} Blueprint", it.name);
         it.components
             .iter()
             .filter(|c| c.kind == ComponentKind::Part)
@@ -1039,6 +1109,7 @@ impl View {
                     name: c.name.clone(),
                     need: c.count,
                     have: self.count(&c.uid),
+                    crafted: self.crafted(&c.uid, c.name.ends_with(&main)),
                     price: slug.as_deref().and_then(|s| self.price(Some(s), request_price)),
                     ducats: self.market.ducats(slug.as_deref()),
                     vaulted: p.is_some_and(|p| p.vaulted),
@@ -1048,6 +1119,42 @@ impl View {
                 }
             })
             .collect()
+    }
+
+    /// The finished copies held of a part that is crafted from a blueprint: what a build takes.
+    /// Not those still in the foundry, which have to be claimed first, and none of a count set
+    /// by hand, which does not tell crafted parts from blueprints. `None` for what is not crafted:
+    /// the equipment's own blueprint (`main`) and the prime weapon parts that drop ready-made.
+    pub fn crafted(&self, uid: &str, main: bool) -> Option<i64> {
+        let state = crate::tasks::part_state(self, uid, main);
+        (state.recipe_unknown || self.recipe_for_part(uid).is_some()).then_some(state.crafted - state.crafting)
+    }
+
+    /// How many of an ingredient a build could take now: of a crafted part, only finished copies.
+    fn ready_count(&self, uid: &str) -> i64 {
+        self.crafted(uid, false).unwrap_or_else(|| self.count(uid))
+    }
+
+    /// How far `it` is from being built now, given its `part_views`:
+    /// - "missing": a part is not held in any form (or its parts are not known);
+    /// - "craft": every part is held, some only as blueprints that have to be crafted first;
+    /// - "short": every part is finished, but equipment, resources or credits are lacking;
+    /// - "ready": the foundry in game would start it.
+    pub fn readiness(&self, it: &Item, parts: &[PartView]) -> &'static str {
+        if parts.is_empty() || parts.iter().any(|p| p.have < p.need) {
+            return "missing";
+        }
+        if parts.iter().any(|p| to_craft(p) > 0) {
+            return "craft";
+        }
+        let lacks = it.components.iter().any(|c| match c.kind {
+            ComponentKind::Part => false,
+            ComponentKind::Item => self.owned(&c.uid).unwrap_or(0) < c.count,
+            ComponentKind::Resource => self.count(&c.uid) < c.count,
+        });
+        let price = crate::tasks::final_recipe(self, it).and_then(|r| r.credits).unwrap_or(0);
+        let credits = self.inv.as_ref().and_then(|i| i.currencies.credits);
+        if lacks || credits.is_some_and(|held| held < price) { "short" } else { "ready" }
     }
 
     pub fn requires(&self, it: &Item) -> Vec<String> {
@@ -1258,13 +1365,13 @@ impl View {
                     max_points: it.max_rank * points_per_rank(it),
                     status: st.clone(),
                     parts: None,
-                    buildable: None,
+                    readiness: None,
                     requires: None,
                     farm: None,
                 };
                 if st.status != "mastered" {
                     let parts: Vec<PartView> = self.part_views(it, false);
-                    row.buildable = Some(!parts.is_empty() && parts.iter().all(|p| p.have >= p.need));
+                    row.readiness = Some(self.readiness(it, &parts));
                     row.requires = Some(self.requires(it));
                     row.farm = Some(farm_hint(&parts));
                     row.parts = Some(
@@ -1274,6 +1381,7 @@ impl View {
                                 name: p.name,
                                 need: p.need,
                                 have: p.have,
+                                crafted: p.crafted,
                                 vaulted: p.vaulted,
                                 image: p.image,
                             })
@@ -1335,7 +1443,15 @@ impl View {
             let st = self.item_status(it);
             let have: i64 = parts.iter().map(|p| p.have.min(p.need)).sum();
             let need: i64 = parts.iter().map(|p| p.need).sum();
-            let buildable = parts.iter().all(|p| p.have >= p.need);
+            let readiness = self.readiness(it, &parts);
+            // A part still to craft is not there yet, whatever blueprints of it are.
+            let built = parts.iter().map(|p| (p.crafted.unwrap_or(p.have), p.need));
+            let others = it.components.iter().filter_map(|c| match c.kind {
+                ComponentKind::Part => None,
+                ComponentKind::Item => Some((self.owned(&c.uid).unwrap_or(0), c.count)),
+                ComponentKind::Resource => Some((self.count(&c.uid), c.count)),
+            });
+            let progress = progress_of(built.chain(others));
             out.push((
                 -(have as f64 / need as f64),
                 it.name.clone(),
@@ -1353,7 +1469,9 @@ impl View {
                     have,
                     need,
                     complete: have >= need,
-                    buildable,
+                    buildable: readiness == "ready",
+                    readiness,
+                    progress,
                 },
             ));
         }
@@ -1382,7 +1500,7 @@ impl View {
                     .map(|n| CraftPart {
                         name: n.name.clone(),
                         need: n.count,
-                        have: self.count(&n.uid),
+                        have: self.ready_count(&n.uid),
                         image: gamedata::image_url(n.image.as_deref()),
                     })
                     .collect();
@@ -1401,6 +1519,7 @@ impl View {
                     have: met,
                     need,
                     buildable: met == need,
+                    progress: progress_of(parts.iter().map(|p| (p.have, p.need))),
                     parts,
                 };
                 (-(met as f64 / need as f64), row)
@@ -1431,6 +1550,7 @@ impl View {
                         have,
                         need,
                         unit: "parts",
+                        to_craft: parts.iter().map(to_craft).sum(),
                     });
                 }
                 if let Some(p) = self.cat.parts.get(key) {
@@ -1444,6 +1564,7 @@ impl View {
                         have: self.count(key),
                         need: needed.get(key).copied().unwrap_or(0),
                         unit: "held",
+                        to_craft: 0,
                     });
                 }
                 if let Some(rel) = self.cat.relics.get(key) {
@@ -1458,10 +1579,11 @@ impl View {
                         have: total,
                         need: 0,
                         unit: "held",
+                        to_craft: 0,
                     });
                 }
                 let c = self.cat.crafts.iter().find(|c| &c.uid == key)?;
-                let met = c.needs.iter().filter(|n| self.count(&n.uid) >= n.count).count();
+                let met = c.needs.iter().filter(|n| self.ready_count(&n.uid) >= n.count).count();
                 Some(PinnedRow {
                     key: key.clone(),
                     kind: "build",
@@ -1472,6 +1594,7 @@ impl View {
                     have: met as i64,
                     need: c.needs.len() as i64,
                     unit: "needs met",
+                    to_craft: 0,
                 })
             })
             .collect()
@@ -1838,8 +1961,9 @@ impl View {
         };
         if let Some(it) = self.cat.items.get(key) {
             let st = self.item_status(it);
-            let parts: Vec<DetailPart> = self
-                .part_views(it, true)
+            let parts = self.part_views(it, true);
+            let readiness = self.readiness(it, &parts);
+            let parts: Vec<DetailPart> = parts
                 .into_iter()
                 .map(|p| DetailPart {
                     relics: self.cat.parts.get(&p.uid).map(|part| relic_refs(&part.relics)).unwrap_or_default(),
@@ -1849,6 +1973,7 @@ impl View {
                     name: p.name,
                     need: p.need,
                     have: p.have,
+                    crafted: p.crafted,
                     slug: p.slug,
                     price: p.price,
                     ducats: p.ducats,
@@ -1859,7 +1984,6 @@ impl View {
                     recipe_unknown: None,
                 })
                 .collect();
-            let buildable = !parts.is_empty() && parts.iter().all(|p| p.have >= p.need);
             let set_slug = it
                 .set_slug
                 .as_ref()
@@ -1895,7 +2019,7 @@ impl View {
                 set_price: self.price(set_slug.as_deref(), true),
                 set_slug,
                 parts,
-                buildable,
+                readiness,
                 recipes_available: self.cat.recipes_available,
                 drops: self.drops_for(&it.name, false),
                 drop_coverage: self.drop_coverage(),
@@ -1917,6 +2041,7 @@ impl View {
                     .filter(|c| c.kind == ComponentKind::Resource)
                     .map(|c| self.ingredient(&c.uid, &c.name, c.count))
                     .collect(),
+                craft: crate::crafting::plan(self, it),
                 disposition: it.disposition.map(|d| py_round(d, 3)),
                 dots: it.dispo_dots,
                 status: st,
@@ -2234,6 +2359,13 @@ mod tests {
             OtherMastery { star_chart: 63 + 24 + 1000, steel_path: 24 + 1000, railjack: 16_500, drifter: 3000 }
         );
         assert_eq!(m.total(), 21_611);
+    }
+
+    #[test]
+    fn progress_counts_each_need_the_same() {
+        assert_eq!(progress_of([(1, 1), (0, 7500)].into_iter()), 0.5);
+        assert_eq!(progress_of([(9, 1), (50, 100)].into_iter()), 0.75, "a surplus makes up for nothing");
+        assert_eq!(progress_of(std::iter::empty()), 0.0);
     }
 
     #[test]

@@ -344,7 +344,8 @@ fn icon_pixmaps(argb: &[u8]) -> Variant {
 fn sni_property(name: &str, icon_bytes: &[u8]) -> Variant {
     match name {
         "Category" => "ApplicationStatus".to_variant(),
-        "Id" | "Title" => "warframeproject".to_variant(),
+        "Id" => "warframeproject".to_variant(),
+        "Title" => "Warframe Farming Tracker".to_variant(),
         "Status" => "Active".to_variant(),
         "WindowId" => 0u32.to_variant(),
         "IconPixmap" => icon_pixmaps(icon_bytes),
@@ -352,7 +353,7 @@ fn sni_property(name: &str, icon_bytes: &[u8]) -> Variant {
         "ToolTip" => Variant::tuple_from_iter([
             "".to_variant(),
             empty_pixmaps(),
-            "warframeproject".to_variant(),
+            "Warframe Farming Tracker".to_variant(),
             "Click to show or hide".to_variant(),
         ]),
         "ItemIsMenu" => false.to_variant(),

@@ -1,5 +1,5 @@
 //! The prepared game data as one file: CI downloads every source once a day, prepares and
-//! checks it (`warframeproject build-catalog`), and publishes it on the repository's `catalog`
+//! checks it (`warframe-farming-tracker build-catalog`), and publishes it on the repository's `catalog`
 //! release as `catalog-<hash>.json.zst` with a small `manifest.json` naming it. A client then
 //! asks one small file a day (revalidated with its ETag) and downloads the data only when CI
 //! published new data, instead of asking some forty files from five hosts and repairing them
@@ -10,7 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use indexmap::IndexMap;
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::gamedata::{self, Catalog, Prepared};
 use crate::{config, net};
@@ -72,6 +75,68 @@ pub fn decode(packed: &[u8], manifest: &Manifest) -> Result<Prepared> {
         bail!("the game data unpacks to more than {MAX_DATA} bytes");
     }
     serde_json::from_slice(&json).context("reading the game data")
+}
+
+/// What WFCD says about an item that the catalog never reads: a third of the unpacked data.
+const UNREAD: [&str; 8] =
+    ["drops", "locations", "availableChallenges", "levelStats", "attacks", "damage", "damagePerShot", "introduced"];
+
+/// `Prepared::files` without the `UNREAD` fields, which are skipped instead of being built and
+/// thrown away. A file is a list of items or, for the recipes, an object of them.
+pub fn files<'de, D: serde::Deserializer<'de>>(d: D) -> Result<IndexMap<String, Value>, D::Error> {
+    struct Item(Value);
+    impl<'de> Deserialize<'de> for Item {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Item, D::Error> {
+            struct Fields;
+            impl<'de> Visitor<'de> for Fields {
+                type Value = Item;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("an item")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Item, A::Error> {
+                    let mut item = serde_json::Map::new();
+                    while let Some(key) = map.next_key::<String>()? {
+                        if UNREAD.contains(&key.as_str()) {
+                            map.next_value::<IgnoredAny>()?;
+                        } else {
+                            item.insert(key, map.next_value()?);
+                        }
+                    }
+                    Ok(Item(Value::Object(item)))
+                }
+            }
+            d.deserialize_map(Fields)
+        }
+    }
+    struct File(Value);
+    impl<'de> Deserialize<'de> for File {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<File, D::Error> {
+            struct Items;
+            impl<'de> Visitor<'de> for Items {
+                type Value = File;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("a list or an object of items")
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<File, A::Error> {
+                    let mut items = Vec::new();
+                    while let Some(Item(item)) = seq.next_element()? {
+                        items.push(item);
+                    }
+                    Ok(File(Value::Array(items)))
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<File, A::Error> {
+                    let mut items = serde_json::Map::new();
+                    while let Some((uid, Item(item))) = map.next_entry()? {
+                        items.insert(uid, item);
+                    }
+                    Ok(File(Value::Object(items)))
+                }
+            }
+            d.deserialize_any(Items)
+        }
+    }
+    let files = IndexMap::<String, File>::deserialize(d)?;
+    Ok(files.into_iter().map(|(name, File(data))| (name, data)).collect())
 }
 
 /// A manifest as published. Its layout is checked by the caller: a manifest of another layout
@@ -292,6 +357,23 @@ mod tests {
         let mut other = manifest.clone();
         other.sha256 = sha256_hex(b"something else");
         assert!(decode(&packed, &other).is_err(), "a bundle the manifest does not name is refused");
+    }
+
+    #[test]
+    fn fields_nothing_reads_are_left_out_of_items_only() {
+        let p: Prepared = serde_json::from_value(serde_json::json!({
+            "built": 1.0,
+            "files": {
+                "Mods": [{"name": "Serration", "drops": [{"chance": 1.0}], "marketInfo": {"drops": 1}}],
+                "ExportRecipes": {"/Ash": {"resultType": "/A", "damage": [1], "num": 2}},
+            },
+            "drops": {"modLocations": {"drops": [1]}}, "held": {},
+            "arbitrations": crate::arbitration::Schedule::default(),
+        }))
+        .unwrap();
+        assert_eq!(p.files["Mods"], serde_json::json!([{"name": "Serration", "marketInfo": {"drops": 1}}]));
+        assert_eq!(p.files["ExportRecipes"], serde_json::json!({"/Ash": {"resultType": "/A", "num": 2}}));
+        assert_eq!(p.drops["modLocations"], serde_json::json!({"drops": [1]}));
     }
 
     #[test]

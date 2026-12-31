@@ -10,17 +10,33 @@ mod panels;
 
 use tiny_skia::Pixmap;
 
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::app::App;
 use crate::compositor::Rect;
-use crate::config::PanelPosition;
-use crate::ocr::{reward, riven};
+use crate::config::{PanelPosition, PinnedSide};
+use crate::ocr::{relic_select, reward, riven};
+use crate::pinned::PinnedList;
+use crate::recommend::RelicAdvice;
 use crate::services::scans::{RewardResult, RivenResult};
 
 /// Text drawn at less than this many pixels per unit is unreadable: the panels then grow away
 /// from the cards instead (in pixels of a display at 100%).
 const MIN_TEXT_UNIT: f64 = 0.75;
+
+/// The farming board's width, and its distance from the edge of the game.
+const PINNED_W: f64 = 250.0;
+const PINNED_MARGIN: f64 = 14.0;
+/// The width of the list of relics to take.
+const RELICS_W: f64 = 300.0;
+/// The board has no time of its own: it stays until it is taken down.
+const STAY: u32 = 30 * 24 * 3600;
+/// A screenshot is taken well within this after the overlays were hidden for it.
+const AFTER_CAPTURE: Duration = Duration::from_secs(3);
+/// How often to look whether the game is still in front while the board is up.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// Keeps a `width` x `height` box at (`x`, `y`) inside the game.
 fn fit(game: Rect, width: i32, height: i32, x: i32, y: i32) -> Rect {
@@ -77,13 +93,29 @@ pub trait Presenter {
     fn hide(&self);
 }
 
-/// The two overlays and when they show, the same on every platform. `screen` says where the
+/// The overlays and when they show, the same on every platform. `screen` says where the
 /// game is, for an interface scale.
 pub struct Overlays<P: Presenter> {
     pub state: Arc<App>,
     pub strip: P,
     pub riven: P,
+    /// The relics to take, over the relic selection screen.
+    pub relics: P,
     pub screen: Box<dyn Fn(f64) -> Screen>,
+    pub pinned: P,
+    /// The game runs, but another window is in front of it.
+    pub away: fn() -> bool,
+    pub board: Board,
+}
+
+/// The farming board while it is up, seen or not.
+#[derive(Default)]
+pub struct Board {
+    list: RefCell<Option<Arc<PinnedList>>>,
+    /// Hidden for a screenshot until then.
+    back_at: Cell<Option<Instant>>,
+    /// When to look next.
+    look_at: Cell<Option<Instant>>,
 }
 
 impl<P: Presenter> Overlays<P> {
@@ -121,16 +153,42 @@ impl<P: Presenter> Overlays<P> {
     }
 
     /// The grades beside the riven card. `fresh` is false when only the market listings
-    /// arrived, which must not bring back a panel that has timed out.
-    pub fn show_riven(&self, r: &RivenResult, fresh: bool) {
+    /// arrived, which must not bring back a panel that has timed out. With `stay` the panel has no
+    /// time of its own: it goes with its card (`hide_riven`).
+    pub fn show_riven(&self, r: &RivenResult, fresh: bool, stay: bool) {
         if !fresh && !self.riven.visible() {
             return;
         }
         let drawn = riven(r, (self.screen)(self.ui_scale()));
         if fresh {
-            self.riven.show(&drawn, self.state.settings().riven_overlay_seconds.max(5));
+            let secs = if stay { STAY } else { self.state.settings().riven_overlay_seconds.max(5) };
+            self.riven.show(&drawn, secs);
         } else {
             self.riven.update(&drawn);
+        }
+    }
+
+    /// The riven card has left the screen.
+    pub fn hide_riven(&self) {
+        self.riven.hide();
+    }
+
+    /// The relics to take, at the side of the relic selection screen, or none any more. The
+    /// farming board gives way when it is at the same side.
+    pub fn show_relics(&self, advice: Option<&RelicAdvice>) {
+        match advice {
+            Some(a) => {
+                let drawn = relics(a, (self.screen)(self.ui_scale()), self.state.settings().relic_side);
+                if self.relics.visible() {
+                    self.relics.update(&drawn);
+                } else {
+                    self.relics.show(&drawn, STAY);
+                }
+            }
+            None => self.relics.hide(),
+        }
+        if self.board.list.borrow().is_some() && self.board.back_at.get().is_none() {
+            self.look(Instant::now());
         }
     }
 
@@ -139,9 +197,67 @@ impl<P: Presenter> Overlays<P> {
         self.strip.hide();
     }
 
+    /// Takes everything down for a screenshot. The farming board comes back by itself (`tick`).
     pub fn hide_all(&self) {
         self.strip.hide();
         self.riven.hide();
+        self.relics.hide();
+        self.pinned.hide();
+        if self.board.list.borrow().is_some() {
+            let back = Instant::now() + AFTER_CAPTURE;
+            self.board.back_at.set(Some(back));
+            self.board.look_at.set(Some(back));
+        }
+    }
+
+    /// The farming board: up and brought up to date, or taken down.
+    pub fn show_pinned(&self, list: Option<Arc<PinnedList>>) {
+        let gone = list.is_none();
+        *self.board.list.borrow_mut() = list;
+        if gone {
+            self.board.back_at.set(None);
+            self.board.look_at.set(None);
+            self.pinned.hide();
+            return;
+        }
+        // Hidden for a screenshot, it comes back with the new list.
+        if self.board.back_at.get().is_none() {
+            if self.pinned.visible() {
+                self.draw_pinned(|p, drawn| p.update(drawn));
+            }
+            self.look(Instant::now());
+        }
+    }
+
+    /// When `tick` wants to be called next; `None` while the board is not up.
+    #[cfg_attr(unix, allow(dead_code))]
+    pub fn next_tick(&self) -> Option<Instant> {
+        self.board.look_at.get()
+    }
+
+    /// Hides the board while another window is in front of the game, and brings it back.
+    pub fn tick(&self, now: Instant) {
+        if self.board.look_at.get().is_some_and(|t| now >= t) {
+            self.board.back_at.set(None);
+            self.look(now);
+        }
+    }
+
+    fn look(&self, now: Instant) {
+        self.board.look_at.set(Some(now + LOOK));
+        let s = self.state.settings();
+        let covered = self.relics.visible() && s.relic_side == s.pinned_side;
+        if covered || (self.away)() {
+            self.pinned.hide();
+        } else if !self.pinned.visible() {
+            self.draw_pinned(|p, drawn| p.show(drawn, STAY));
+        }
+    }
+
+    fn draw_pinned(&self, put: impl Fn(&P, &Drawn)) {
+        if let Some(list) = self.board.list.borrow().as_ref() {
+            put(&self.pinned, &pinned(list, (self.screen)(self.ui_scale()), self.state.settings().pinned_side));
+        }
     }
 }
 
@@ -195,6 +311,51 @@ pub fn riven(r: &RivenResult, screen: Screen) -> Drawn {
     let x = (game.x as f64 + game.width as f64 / 2.0 + (riven::CARD_HALF_W + riven::PANEL_GAP) * u).round() as i32;
     let y = (game.y as f64 + game.height as f64 / 2.0 - riven::PANEL_TOP * u).round() as i32;
     Drawn { rect: fit(game, width.round() as i32, height, x, y), pixels, scale: display }
+}
+
+/// The farming board at an edge of the game, halfway up: clear of the minimap, the health and the
+/// abilities in the corners, and of the reward and riven cards in the middle.
+pub fn pinned(list: &PinnedList, screen: Screen, side: PinnedSide) -> Drawn {
+    let Screen { game, display, .. } = screen;
+    let (_, text_u) = screen.units();
+    let width = (PINNED_W * text_u).min(game.width.max(1) as f64);
+    let max_height = (game.height.max(1) as f64 * display).round() as u32;
+    let pixels = panels::pinned(list, (width * display).round() as u32, max_height, (text_u * display) as f32);
+    let height = (pixels.height() as f64 / display).round() as i32;
+    let margin = PINNED_MARGIN * text_u;
+    let x = match side {
+        PinnedSide::Left => game.x as f64 + margin,
+        PinnedSide::Right => (game.x + game.width) as f64 - margin - width,
+    };
+    let y = game.y + (game.height - height) / 2;
+    Drawn { rect: fit(game, width.round() as i32, height, x.round() as i32, y), pixels, scale: display }
+}
+
+/// The relics to take, at an edge of the game: halfway up on the right; on the left under the
+/// screen's heading, which is read again and again while the list is up.
+pub fn relics(advice: &RelicAdvice, screen: Screen, side: PinnedSide) -> Drawn {
+    let Screen { game, display, .. } = screen;
+    let (_, text_u) = screen.units();
+    let width = (RELICS_W * text_u).min(game.width.max(1) as f64 / 2.0);
+    let margin = PINNED_MARGIN * text_u;
+    let top = match side {
+        PinnedSide::Left => (game.height as f64 * relic_select::HEADING.1).ceil(),
+        PinnedSide::Right => 0.0,
+    };
+    let room = (game.height as f64 - top).max(1.0);
+    let pixels = panels::relics(
+        advice,
+        (width * display).round() as u32,
+        (room * display).floor() as u32,
+        (text_u * display) as f32,
+    );
+    let height = (pixels.height() as f64 / display).floor() as i32;
+    let x = match side {
+        PinnedSide::Left => game.x as f64 + margin,
+        PinnedSide::Right => (game.x + game.width) as f64 - margin - width,
+    };
+    let y = game.y + ((game.height - height) / 2).max(top as i32);
+    Drawn { rect: fit(game, width.round() as i32, height, x.round() as i32, y), pixels, scale: display }
 }
 
 /// How the panels look with made-up values, for the screenshots and the tests.
@@ -291,6 +452,61 @@ mod tests {
         assert!(d.rect.x + d.rect.width <= 1920 && d.rect.height > 40, "{:?}", d.rect);
     }
 
+    #[test]
+    fn a_compared_riven_stays_beside_its_card_and_inside_the_game() {
+        // The watch on the cycling screen reads the card with the panel up: it must never cover it.
+        for (w, h, dpi) in [(1920, 1080, 1.0), (1920, 1080, 2.0), (2560, 1440, 1.0), (1280, 720, 1.0), (1024, 768, 1.0)]
+        {
+            for ui_scale in [0.5, 0.85, 1.0, 1.25] {
+                let screen = Screen { game: Rect { x: 0, y: 0, width: w, height: h }, display: 1.0, dpi, ui_scale };
+                let d = riven(&panels::sample_cycled(), screen);
+                let card = riven::card_box(w as usize, h as usize, ui_scale).unwrap();
+                assert!(d.rect.x as usize >= card.2, "{w}x{h} at {ui_scale}: {:?} over {card:?}", d.rect);
+                assert!(d.rect.y >= 0 && d.rect.y + d.rect.height <= h, "{w}x{h} at {ui_scale}: {:?}", d.rect);
+            }
+        }
+    }
+
+    #[test]
+    fn the_relic_list_stays_inside_the_game_and_off_the_heading() {
+        for (w, h, dpi) in [(1920, 1080, 1.0), (2560, 1440, 1.0), (3440, 1440, 1.5), (1280, 720, 1.0), (1024, 768, 2.0)]
+        {
+            let game = Rect { x: 100, y: 50, width: w, height: h };
+            let screen = Screen { game, display: 1.0, dpi, ui_scale: 1.0 };
+            for side in [PinnedSide::Left, PinnedSide::Right] {
+                let r = relics(&crate::recommend::sample(), screen, side).rect;
+                assert!(r.x >= game.x && r.x + r.width <= game.x + w, "{w}x{h}: {r:?}");
+                assert!(r.y >= game.y && r.y + r.height <= game.y + h, "{w}x{h}: {r:?}");
+                let right_of = (r.x - game.x) as f64 >= w as f64 * relic_select::HEADING.0;
+                let below = (r.y - game.y) as f64 >= (h as f64 * relic_select::HEADING.1).floor();
+                assert!(right_of || below, "{w}x{h}: {r:?} covers the heading");
+            }
+        }
+        let none = RelicAdvice { message: Some("You hold no Axi relics.".into()), ..Default::default() };
+        assert!(
+            ink(&relics(&none, at(Rect { x: 0, y: 0, width: 1920, height: 1080 }, 1.0, 1.0), PinnedSide::Right).pixels)
+                > 0
+        );
+    }
+
+    #[test]
+    fn the_farming_board_sits_at_its_edge_clear_of_the_cards() {
+        for (w, h) in [(1920, 1080), (2560, 1440), (3440, 1440)] {
+            let game = Rect { x: 100, y: 50, width: w, height: h };
+            let list = crate::pinned::sample();
+            let right = pinned(&list, at(game, 1.0, 1.0), PinnedSide::Right);
+            let left = pinned(&list, at(game, 1.0, 1.0), PinnedSide::Left);
+            assert!(right.rect.x + right.rect.width < game.x + game.width && left.rect.x > game.x);
+            assert_eq!(right.pixels.height() as i32, right.rect.height, "drawn whole");
+            assert!(right.rect.height < h * 2 / 3, "{:?}", right.rect);
+            let cards = rewards(&RewardResult::sample(1.0), at(game, 1.0, 1.0), false).rect;
+            assert!(cards.x + cards.width < right.rect.x && left.rect.x + left.rect.width < cards.x);
+        }
+        let say = PinnedList { message: Some("Nothing is pinned yet."), ..Default::default() };
+        let small = Rect { x: 0, y: 0, width: 200, height: 40 };
+        assert!(ink(&pinned(&say, at(small, 1.0, 1.0), PinnedSide::Right).pixels) > 0);
+    }
+
     /// `WFP_OVERLAY_SHOTS=dir cargo test overlay -- --ignored` writes the panels as PNGs to look at.
     #[test]
     #[ignore]
@@ -310,6 +526,15 @@ mod tests {
         };
         rewards(&msg, at(game, 1.0, 0.85), false).pixels.save_png(dir.join("message.png")).unwrap();
         riven(&panels::sample_riven(), at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven.png")).unwrap();
+        riven(&panels::sample_cycled(), at(game, 1.0, 0.85)).pixels.save_png(dir.join("riven-cycled.png")).unwrap();
+        relics(&crate::recommend::sample(), at(game, 1.0, 1.0), PinnedSide::Right)
+            .pixels
+            .save_png(dir.join("relics.png"))
+            .unwrap();
+        pinned(&crate::pinned::sample(), at(game, 1.0, 0.85), PinnedSide::Right)
+            .pixels
+            .save_png(dir.join("pinned.png"))
+            .unwrap();
         // Narrow: a 150% desktop at a 70% interface, panels above the cards.
         let wide =
             Screen { game: Rect { x: 0, y: 0, width: 1920, height: 1080 }, display: 1.0, dpi: 1.5, ui_scale: 0.7 };

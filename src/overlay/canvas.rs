@@ -24,8 +24,8 @@ impl Colour {
     }
 }
 
-/// The bundled typeface (web/public/fonts), as the main window uses it: one variable font, Archivo,
-/// at four widths and weights. Its zero is plain, so prices and counts read at a glance.
+/// The bundled typeface (web/public/fonts), as the main window uses it: one variable font,
+/// Mona Sans, at four widths and weights. Its zero is plain, so prices and counts read at a glance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
     /// Semibold and a little narrow: names, small figures.
@@ -39,7 +39,7 @@ pub enum Face {
 }
 
 /// The variable font every face is an instance of.
-const FONT: &str = "Archivo-Variable.ttf";
+const FONT: &str = "MonaSans-Variable.ttf";
 
 struct Fonts {
     label: FontArc,
@@ -53,7 +53,7 @@ fn load(name: &str) -> FontVec {
     FontVec::try_from_vec(file.data.into_owned()).unwrap_or_else(|e| panic!("font {name}: {e}"))
 }
 
-/// The font at a width (62-125, percent of normal) and a weight (100-900).
+/// The font at a width (75-125, percent of normal) and a weight (200-900).
 fn instance(width: f32, weight: f32) -> FontArc {
     let mut font = load(FONT);
     font.set_variation(b"wdth", width);
@@ -65,9 +65,9 @@ fn fonts() -> &'static Fonts {
     static FONTS: OnceLock<Fonts> = OnceLock::new();
     FONTS.get_or_init(|| Fonts {
         label: instance(90.0, 600.0),
-        display: instance(87.5, 720.0),
-        text: instance(100.0, 430.0),
-        text_bold: instance(100.0, 680.0),
+        display: instance(87.5, 660.0),
+        text: instance(100.0, 450.0),
+        text_bold: instance(100.0, 620.0),
     })
 }
 
@@ -199,25 +199,6 @@ impl Canvas {
             return;
         }
         if let Some(path) = Self::rounded(x, y, w, h, radius) {
-            self.pixmap.fill_path(&path, &colour.paint(), FillRule::Winding, Transform::identity(), None);
-        }
-    }
-
-    /// A band along the top of a box with rounded corners, square below (a coloured top border).
-    pub fn fill_top(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, colour: Colour) {
-        if self.dry {
-            return;
-        }
-        let r = radius.min(w / 2.0).min(h).max(0.0);
-        let mut pb = PathBuilder::new();
-        pb.move_to(x, y + h);
-        pb.line_to(x, y + r);
-        pb.quad_to(x, y, x + r, y);
-        pb.line_to(x + w - r, y);
-        pb.quad_to(x + w, y, x + w, y + r);
-        pb.line_to(x + w, y + h);
-        pb.close();
-        if let Some(path) = pb.finish() {
             self.pixmap.fill_path(&path, &colour.paint(), FillRule::Winding, Transform::identity(), None);
         }
     }

@@ -10,6 +10,7 @@
   import type { DetailPart } from "../types/DetailPart";
   import type { TaskDetail } from "../types/TaskDetail";
   import Acquisition from "./Acquisition.svelte";
+  import CraftTree from "./CraftTree.svelte";
   import DropRows from "./DropRows.svelte";
   import Loading from "./Loading.svelte";
   import RecipeDetails from "./RecipeDetails.svelte";
@@ -106,9 +107,10 @@
           <span>{r.have == null ? "Owned: unknown" : `${fmt(r.have)} / ${fmt(r.count)} owned`}</span></div>{/each}
       </div></div>
     {/if}
+    {#if item.craft}<CraftTree plan={item.craft} totals={false} />{/if}
     {#if materials.length || credits?.need}
       <div class="dsec"><h2>Still to spend</h2>
-        <p class="muted" style="margin:-4px 0 8px;font-size:13px">The final build and the parts still to craft. Parts already crafted, or crafting in the foundry, are left out.</p>
+        <p class="muted" style="margin:-4px 0 8px;font-size:13px">The final build, the parts still to craft and the equipment it needs that you do not own. What is already crafted, or crafting in the foundry, is left out.</p>
         <div class="list"><ResourceRows resources={materials} />
           {#if credits?.need}
             <div class="list-row res-row"><img class="res-pic" alt="" src="icons/credits.png" />
@@ -135,6 +137,10 @@
     {:else if heldAs}<p class="muted" style="font-size:13px">{heldAs}</p>{/if}
     {#if h.byHand}<p class="muted" style="font-size:13px">The count is the one you set; the next inventory read replaces it.</p>{/if}
     {#if t.kind !== "resource" && t.inventoryKnown && h.ranks == null && !h.byHand}<p class="callout info">Ranked copies are counted from the next inventory read; until then only unranked ones count.</p>{/if}
-    <Acquisition name={t.name} drops={t.drops ?? []} coverage={t.dropCoverage} />
+    {#if t.builds.length}<p class="muted">For {t.builds.join(", ")}.</p>{/if}
+    {#snippet shops()}
+      {#if t.vendors.length}<div class="list" style="margin-bottom:12px">{#each t.vendors as v}<div class="list-row"><div class="main"><div class="t wrap">{v.from}</div><div class="s wrap">{[v.cost, v.note].filter(Boolean).join(". ")}</div></div></div>{/each}</div>{/if}
+    {/snippet}
+    <Acquisition name={t.name} drops={t.drops ?? []} coverage={t.dropCoverage} extra={shops} shops={t.vendors.length > 0} />
   {/if}
 {/if}

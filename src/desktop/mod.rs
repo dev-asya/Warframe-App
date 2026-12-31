@@ -69,7 +69,7 @@ fn open_externally(uri: &str) {
 
 fn main_window(url: &str) -> gtk::Window {
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
-    window.set_title("warframeproject");
+    window.set_title("Warframe Farming Tracker");
     window.set_default_size(1320, 860);
     window.set_size_request(900, 600);
     window.set_icon_name(Some("applications-games"));
@@ -78,7 +78,7 @@ fn main_window(url: &str) -> gtk::Window {
     let context = WebContext::new_ephemeral();
     let webview = WebView::with_context(&context);
     // The page's own background (#1a1d20), so nothing flashes white while it loads.
-    webview.set_background_color(&gdk::RGBA::new(26.0 / 255.0, 29.0 / 255.0, 32.0 / 255.0, 1.0));
+    webview.set_background_color(&gdk::RGBA::new(12.0 / 255.0, 17.0 / 255.0, 32.0 / 255.0, 1.0));
     if let Some(settings) = WebViewExt::settings(&webview) {
         // WARFRAMEPROJECT_DEBUG: the web inspector, and the page's console messages on stdout.
         let debug = std::env::var_os("WARFRAMEPROJECT_DEBUG").is_some();
@@ -123,7 +123,7 @@ fn hide_main_window(window: &gtk::Window, tray: &RefCell<tray::Tray>) {
 /// Runs the GTK main loop until the main window closes.
 pub fn run(state: Arc<App>, url: &str, backend: Backend) -> Result<()> {
     glib::set_prgname(Some("warframeproject"));
-    glib::set_application_name("warframeproject");
+    glib::set_application_name("Warframe Farming Tracker");
     gtk::init().map_err(|e| anyhow!("GTK could not start: {e}"))?;
 
     let backend = if backend == Backend::LayerShell && !gtk_layer_shell::is_supported() {
@@ -161,6 +161,12 @@ pub fn run(state: Arc<App>, url: &str, backend: Backend) -> Result<()> {
         tray.borrow_mut().set_enabled(false, false);
         return Ok(());
     }
+    let ticking = Rc::downgrade(&overlays);
+    glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+        let Some(overlays) = ticking.upgrade() else { return glib::ControlFlow::Break };
+        overlays.tick(std::time::Instant::now());
+        glib::ControlFlow::Continue
+    });
     let event_tray = Rc::clone(&tray);
     glib::MainContext::default().spawn_local(async move {
         while let Ok(ev) = rx.recv().await {
@@ -179,8 +185,11 @@ pub fn run(state: Arc<App>, url: &str, backend: Backend) -> Result<()> {
                 }
                 UiEvent::Rewards { result, fresh } => overlays.show_rewards(&result, fresh),
                 UiEvent::HideRewards => overlays.hide_rewards(),
-                UiEvent::Riven { result, fresh } => overlays.show_riven(&result, fresh),
+                UiEvent::Riven { result, fresh, stay } => overlays.show_riven(&result, fresh, stay),
+                UiEvent::HideRiven => overlays.hide_riven(),
+                UiEvent::Relics(advice) => overlays.show_relics(advice.as_deref()),
                 UiEvent::TestOverlay => overlays.show_test(),
+                UiEvent::Pinned(list) => overlays.show_pinned(list),
                 UiEvent::HideForCapture(ack) => {
                     overlays.hide_all();
                     let _ = ack.send(());

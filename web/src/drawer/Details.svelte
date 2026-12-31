@@ -11,12 +11,13 @@
   import Stepper from "../components/Stepper.svelte";
   import { act, api } from "../lib/api";
   import { changed, openDetails } from "../lib/app.svelte";
-  import { fmt, wiki } from "../lib/format";
+  import { READINESS, fmt, uncrafted, wiki } from "../lib/format";
   import { ICON } from "../lib/game";
   import { loader } from "../lib/loader.svelte";
   import { toast } from "../lib/toasts.svelte";
   import type { DetailAnswer } from "../types/DetailAnswer";
   import Acquisition from "./Acquisition.svelte";
+  import CraftTree from "./CraftTree.svelte";
   import DropRows from "./DropRows.svelte";
   import Loading from "./Loading.svelte";
   import RecipeDetails from "./RecipeDetails.svelte";
@@ -90,14 +91,14 @@
     </div>
     <Acquisition name={d.name} drops={d.drops} coverage={d.dropCoverage} />
     {#if d.parts.length}
-      <div class="dsec"><h2>Parts {#if d.buildable}<span class="pill good" title="Counts may include blueprints not built yet; check the foundry and resources">All collected</span>{/if}</h2>
+      <div class="dsec"><h2>Parts {#if READINESS[d.readiness]}<span class="pill {READINESS[d.readiness].pill}" title={READINESS[d.readiness].title}>{READINESS[d.readiness].text}</span>{/if}</h2>
         {#each d.parts as p (p.uid)}
           <div class="part">
             <div class="top"><Art src={p.image} cls="sm" />
               <div class="grow">
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div class="ellipsis" style="cursor:pointer;font-weight:600" onclick={() => openDetails(p.uid)}>{p.name}</div>
-                <div class="meta"><Plat n={p.price} /><Duc n={p.ducats} />{#if p.vaulted}<span class="pill vaulted">Vaulted</span>{/if}</div></div>
+                <div class="meta"><Plat n={p.price} /><Duc n={p.ducats} />{#if p.vaulted}<span class="pill vaulted">Vaulted</span>{/if}{#if uncrafted(p)}<span class="pill amber" title="Held as a blueprint: craft it before the build">To craft</span>{/if}</div></div>
               <div class="row"><span class="muted">{p.need} needed</span><Stepper uid={p.uid} n={p.have} /></div>
             </div>
             {#if p.relics.length}<div class="chips"><RelicChips relics={p.relics} /></div>{/if}
@@ -106,7 +107,9 @@
         {/each}
       </div>
     {/if}
-    {#if d.requires.length}
+    {#if d.craft}<CraftTree plan={d.craft} />{/if}
+    <!-- The tree lists both of these, with what they are made from. -->
+    {#if !d.craft && d.requires.length}
       <div class="dsec"><h2>Also needs</h2><div class="list">
         {#each d.requires as r}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -114,7 +117,7 @@
         {/each}
       </div></div>
     {/if}
-    {#if d.resources.length}
+    {#if !d.craft && d.resources.length}
       <div class="dsec"><h2>Resources</h2>
         <div class="chips">{#each d.resources as r}<a class="chip res" href={wiki(r.name)} target="_blank" rel="noopener" title="Find {r.name} on the Warframe Wiki"><Img src={r.image} px={22} />{fmt(r.count)} × {r.name}</a>{/each}</div>
         {#each d.resources.filter((r) => r.drops.length) as r}<details class="more"><summary>{r.name} drop sources ({r.drops.length})</summary><div class="list"><DropRows drops={r.drops} /></div></details>{/each}
