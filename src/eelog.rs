@@ -12,6 +12,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use crate::timeline::Trade;
+use crate::trade_log::TradeLog;
 use crate::watch::Wakeups;
 use crate::{clock, now};
 
@@ -296,30 +298,31 @@ impl RelicScreen {
 
 /// When the game session began, from the log's header: `Sys [Diag]: Current time: Tue Nov 10
 /// 00:07:35 2026 [UTC: Tue Nov 10 00:07:35 2026]`. Every line starts with the seconds since.
-fn log_start(line: &str) -> Option<f64> {
+pub(crate) fn log_start(line: &str) -> Option<f64> {
     let utc = line.split_once("Current time:")?.1.split_once("[UTC: ")?.1.split(']').next()?;
     clock::parse_ctime(utc)
 }
 
 /// The seconds a line begins with: "42.908 Script [Info]: ..." is 42.908.
-fn line_seconds(line: &str) -> Option<f64> {
+pub(crate) fn line_seconds(line: &str) -> Option<f64> {
     line.split_whitespace().next()?.parse().ok()
 }
 
 /// What an existing log already says, in order, as the live watcher would have reported it:
-/// logins, explicit ids, id candidates, the local player's mastery badges and the Duviri offers
-/// rolled (timed by the header's clock). Reward screens and
+/// logins, explicit ids, id candidates, the local player's mastery badges, the Duviri offers
+/// rolled and the trades made (timed by the header's clock). Reward screens and
 /// loading screens are left out (they are over). The order matters: one game session can log out and in
 /// with another account, and everything after a login belongs to that account.
-fn scan_log(path: &Path, end: u64) -> (Vec<LogEvent>, Vec<u8>) {
+fn scan_log(path: &Path, end: u64) -> (Vec<LogEvent>, Vec<u8>, TradeLog) {
     const MAX_BYTES: u64 = 64_000_000;
     const HEAD_BYTES: u64 = 256 * 1024;
     scan_log_with_cap(path, end, MAX_BYTES, HEAD_BYTES)
 }
 
-fn scan_log_with_cap(path: &Path, end: u64, max_bytes: u64, head_bytes: u64) -> (Vec<LogEvent>, Vec<u8>) {
+fn scan_log_with_cap(path: &Path, end: u64, max_bytes: u64, head_bytes: u64) -> (Vec<LogEvent>, Vec<u8>, TradeLog) {
     let mut events = Vec::new();
-    let Ok(mut f) = fs::File::open(path) else { return (events, Vec::new()) };
+    let mut trades = TradeLog::default();
+    let Ok(mut f) = fs::File::open(path) else { return (events, Vec::new(), trades) };
     let start = end.saturating_sub(max_bytes);
     let mut player: Option<String> = None;
     let mut badge = None;
@@ -330,6 +333,7 @@ fn scan_log_with_cap(path: &Path, end: u64, max_bytes: u64, head_bytes: u64) -> 
     let mut process_lines = |slice: &[u8], reset_duviri: bool| {
         if reset_duviri {
             duviri = DuviriRoll::default();
+            trades.skip();
         }
         let text = String::from_utf8_lossy(slice);
         for line in text.lines() {
@@ -340,6 +344,7 @@ fn scan_log_with_cap(path: &Path, end: u64, max_bytes: u64, head_bytes: u64) -> 
                 let rolled = started.zip(line_seconds(line)).map(|(start, secs)| start + secs);
                 events.push(LogEvent::Duviri(DuviriOffers { picks, rolled }));
             }
+            events.extend(trades.feed(line, None).map(LogEvent::Trade));
             if let Some(n) = player_name(line) {
                 if player.as_deref() != Some(n.as_str()) {
                     player = Some(n.clone());
@@ -378,15 +383,15 @@ fn scan_log_with_cap(path: &Path, end: u64, max_bytes: u64, head_bytes: u64) -> 
     }
 
     if f.seek(SeekFrom::Start(start)).is_err() {
-        return (events, Vec::new());
+        return (events, Vec::new(), trades);
     }
     let mut raw = Vec::new();
     if f.take(end - start).read_to_end(&mut raw).is_err() {
-        return (events, Vec::new());
+        return (events, Vec::new(), trades);
     }
     let pending = match raw.iter().rposition(|b| *b == b'\n') {
         Some(last) => raw.split_off(last + 1),
-        None => return (events, if start == 0 { raw } else { Vec::new() }),
+        None => return (events, if start == 0 { raw } else { Vec::new() }, trades),
     };
     let tail_slice = if start > 0 {
         // Skip the first partial line when seeking into the middle of the file.
@@ -399,7 +404,7 @@ fn scan_log_with_cap(path: &Path, end: u64, max_bytes: u64, head_bytes: u64) -> 
     };
     // Any half-finished Duviri block at the head boundary belongs before the skipped gap.
     process_lines(tail_slice, start > 0);
-    (events, pending)
+    (events, pending, trades)
 }
 
 fn tail(s: &str, n: usize) -> String {
@@ -597,6 +602,8 @@ pub enum LogEvent {
     Mastery(u32, Option<u32>),
     /// What Duviri offers the player, rolled anew.
     Duviri(DuviriOffers),
+    /// A trade with another player went through.
+    Trade(Trade),
     RewardScreen,
     RewardScreenClosed,
     /// The riven cycling screen is open. `live`: written just now, not read from the file.
@@ -709,6 +716,7 @@ pub struct LogWatcher {
     riven_active: bool,
     relics: RelicScreen,
     duviri: DuviriRoll,
+    trades: TradeLog,
 }
 
 impl LogWatcher {
@@ -725,6 +733,7 @@ impl LogWatcher {
             riven_active: false,
             relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
+            trades: TradeLog::default(),
         };
         std::thread::Builder::new().name("eelog".into()).spawn(move || watcher.run(&stop)).expect("spawning eelog");
         status
@@ -781,6 +790,7 @@ impl LogWatcher {
                     lines.clear();
                     self.reward_active = false;
                     self.duviri = DuviriRoll::default();
+                    self.trades = TradeLog::default();
                 }
                 if meta.len() > pos {
                     let woke = {
@@ -820,7 +830,8 @@ impl LogWatcher {
 
     /// Reads what an existing log already says (logins, ids, mastery) when it is first found.
     fn replay(&mut self, path: &Path, end: u64) -> Vec<u8> {
-        let (events, pending) = scan_log(path, end);
+        let (events, pending, trades) = scan_log(path, end);
+        self.trades = trades;
         // Following the live log goes on with the name the existing part ended on.
         for ev in &events {
             if let LogEvent::Name(name, _) = ev {
@@ -853,6 +864,9 @@ impl LogWatcher {
         }
         if let Some(picks) = self.duviri.feed(line) {
             (self.emit)(LogEvent::Duviri(DuviriOffers { picks, rolled: Some(now()) }));
+        }
+        if let Some(trade) = self.trades.feed(line, Some(now())) {
+            (self.emit)(LogEvent::Trade(trade));
         }
         match self.relics.feed(line) {
             Some(true) => {
@@ -953,6 +967,7 @@ mod tests {
             riven_active: false,
             relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
+            trades: TradeLog::default(),
         };
         for line in [
             "15450.000 Sys [Info]: Flushed 192 bytes of recycled effects.",
@@ -994,6 +1009,7 @@ mod tests {
             riven_active: false,
             relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
+            trades: TradeLog::default(),
         };
         for line in [
             // A reward screen, as on 2026-11-08: one watch from the open line on.
@@ -1046,6 +1062,7 @@ mod tests {
             riven_active: false,
             relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
+            trades: TradeLog::default(),
         };
         watcher.handle("Sys [Info]: Logged in Tenno");
         watcher.handle("Sys [Info]: Player name changed to Tenno");
@@ -1067,13 +1084,35 @@ mod tests {
         let path = std::env::temp_dir().join(format!("wfp-eelog-snapshot-{}.log", std::process::id()));
         let partial = b"1.0 Sys [Info]: Logged in Ten";
         fs::write(&path, [partial.as_slice(), b"no\n"].concat()).unwrap();
-        let (events, pending) = scan_log(&path, partial.len() as u64);
+        let (events, pending, _) = scan_log(&path, partial.len() as u64);
         fs::remove_file(&path).unwrap();
         assert!(events.is_empty());
         let mut lines = LineBuffer::default();
         assert!(lines.push(&pending).is_empty());
         let followed = lines.push(b"no\n");
         assert_eq!(player_name(&followed[0]).as_deref(), Some("Tenno"));
+    }
+
+    #[test]
+    fn a_trade_is_timed_alike_read_back_and_followed_live() {
+        let log = crate::trade_log::tests::LOG;
+        let path = std::env::temp_dir().join(format!("wfp-eelog-trade-{}.log", std::process::id()));
+        fs::write(&path, log).unwrap();
+        let traded = |events: Vec<LogEvent>| {
+            events
+                .into_iter()
+                .filter_map(|e| if let LogEvent::Trade(t) = e { Some(t) } else { None })
+                .collect::<Vec<_>>()
+        };
+        let whole = traded(scan_log(&path, log.len() as u64).0);
+        assert_eq!(whole.len(), 1);
+        // The app starts while the trade is being confirmed.
+        let half = log.find("\rExample Mod").unwrap();
+        let (before, pending, mut trades) = scan_log(&path, half as u64);
+        fs::remove_file(&path).unwrap();
+        assert!(pending.is_empty() && traded(before).is_empty());
+        let live: Vec<_> = log[half..].lines().filter_map(|l| trades.feed(l, Some(1.0))).collect();
+        assert_eq!(live, whole);
     }
 
     #[test]
@@ -1126,7 +1165,7 @@ mod tests {
         );
         let path = std::env::temp_dir().join(format!("wfp-eelog-test-{}.log", std::process::id()));
         fs::write(&path, &log).unwrap();
-        let (events, pending) = scan_log(&path, log.len() as u64);
+        let (events, pending, _) = scan_log(&path, log.len() as u64);
         assert!(pending.is_empty());
         let _ = fs::remove_file(&path);
         let shown: Vec<String> = events
@@ -1180,7 +1219,7 @@ mod tests {
         // Read back: one roll, timed by the header's clock (00:07:35 UTC + 42.909 s).
         let path = std::env::temp_dir().join(format!("wfp-eelog-duviri-{}.log", std::process::id()));
         fs::write(&path, DUVIRI_LOG).unwrap();
-        let (events, _) = scan_log(&path, DUVIRI_LOG.len() as u64);
+        let (events, ..) = scan_log(&path, DUVIRI_LOG.len() as u64);
         let _ = fs::remove_file(&path);
         let rolls: Vec<&DuviriOffers> =
             events.iter().filter_map(|e| if let LogEvent::Duviri(d) = e { Some(d) } else { None }).collect();
@@ -1205,6 +1244,7 @@ mod tests {
             riven_active: false,
             relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
+            trades: TradeLog::default(),
         };
         for line in DUVIRI_LOG.lines() {
             watcher.handle(line);
@@ -1236,6 +1276,7 @@ mod tests {
             riven_active: false,
             relics: RelicScreen::default(),
             duviri: DuviriRoll::default(),
+            trades: TradeLog::default(),
         };
         for line in [
             "14.454 Sys [Info]: Logged in Tenno",
@@ -1281,7 +1322,7 @@ mod tests {
         ));
         let path = std::env::temp_dir().join(format!("wfp-eelog-large-{}.log", std::process::id()));
         fs::write(&path, &log).unwrap();
-        let (events, pending) = scan_log_with_cap(&path, log.len() as u64, 1024, 512);
+        let (events, pending, _) = scan_log_with_cap(&path, log.len() as u64, 1024, 512);
         let _ = fs::remove_file(&path);
         assert!(pending.is_empty());
         assert!(events.iter().any(|e| matches!(e, LogEvent::Name(n, false) if n == "Tenno")));

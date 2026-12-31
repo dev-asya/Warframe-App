@@ -305,6 +305,7 @@ impl App {
             LogEvent::Candidate(id, sure, line) => self.accounts.on_candidate(id, sure, line),
             LogEvent::Mastery(lo, hi) => self.accounts.on_mastery(lo, hi),
             LogEvent::Duviri(offers) => self.accounts.on_duviri(offers),
+            LogEvent::Trade(trade) => self.accounts.on_trade(&trade),
             LogEvent::RewardScreen => self.scans.on_reward_screen(),
             LogEvent::RewardScreenClosed => self.scans.on_reward_screen_closed(),
             // Told of already when it was written: the file says it again, seconds late.

@@ -1008,11 +1008,22 @@ impl View {
     /// begins with its weapon) falls back to the picture of what it begins with.
     pub fn trades(&self, trades: Vec<crate::timeline::Trade>) -> Vec<crate::timeline::PastTrade> {
         let mut known: HashMap<String, Option<String>> = HashMap::new();
+        // One read from the log has no uid, only its name.
+        let by_name: std::cell::LazyCell<HashMap<String, &str>, _> = std::cell::LazyCell::new(|| self.uids_by_name());
         let mut items = |side: Vec<crate::timeline::Traded>| {
             side.into_iter()
                 .map(|i| {
-                    let find = || self.inventory_entry(&i.uid).2.or_else(|| self.cat.art_by_name(&i.name));
-                    let image = known.entry(i.uid.clone()).or_insert_with(find).clone();
+                    let by_uid = |uid: &str| self.inventory_entry(uid).2;
+                    let find = || {
+                        let known = if i.uid.is_empty() {
+                            by_name.get(&gamedata::art_key(&i.name)).copied()
+                        } else {
+                            Some(i.uid.as_str())
+                        };
+                        known.and_then(by_uid).or_else(|| self.cat.art_by_name(&i.name))
+                    };
+                    let key = if i.uid.is_empty() { &i.name } else { &i.uid };
+                    let image = known.entry(key.clone()).or_insert_with(find).clone();
                     crate::timeline::TradedItem { uid: i.uid, name: i.name, count: i.count, rank: i.rank, image }
                 })
                 .collect::<Vec<_>>()
@@ -1028,6 +1039,21 @@ impl View {
                 received: items(t.received),
             })
             .collect()
+    }
+
+    /// The uids of what `art_by_name` may not know: relics as the trade log writes them, and what
+    /// the game's export names.
+    fn uids_by_name(&self) -> HashMap<String, &str> {
+        let relics = self.cat.relic_uids.iter().map(|(uid, (base, refinement))| {
+            let refinement = if refinement == "Intact" { "" } else { refinement };
+            (gamedata::art_key(&format!("{base} Relic {refinement}")), uid.as_str())
+        });
+        let export = self
+            .cat
+            .inventory
+            .iter()
+            .filter_map(|(uid, e)| Some((gamedata::art_key(e.name.as_deref()?), uid.as_str())));
+        export.chain(relics).collect()
     }
 
     /// (name, kind, picture) for anything an inventory holds: the catalog's names for equipment,

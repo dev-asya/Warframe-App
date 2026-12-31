@@ -67,8 +67,8 @@ Clicks go through the overlays to the game.
 - **Rivens:** the rivens you own with every stat graded, a form to check any other, and what each
   weapon's rivens sell for.
 - **Helminth:** which Warframes you have fed it, which are left, and what each takes.
-- **History:** platinum, credits, Endo, Ducats and more over time, with the past and your trades
-  from an AlecaFrame statistics export.
+- **History:** platinum, credits, Endo, Ducats and more over time, and your trades as you make them
+  (with the game in English). An AlecaFrame statistics export fills in the past.
 - **Several accounts:** each account that logs in on the machine gets its own data.
 
 ### The world right now

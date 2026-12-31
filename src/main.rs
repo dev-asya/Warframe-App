@@ -43,6 +43,7 @@ mod standing;
 mod suggestions;
 mod tasks;
 mod timeline;
+mod trade_log;
 mod tray_icon;
 mod update;
 mod vendors;

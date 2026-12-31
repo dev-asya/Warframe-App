@@ -5,7 +5,8 @@
 //! screen, or from an imported file) or a profile. AlecaFrame's statistics export
 //! (`alecaframeStatsExport.json`) fills in the days before that, and the trades. Both are kept
 //! apart in the database, so an import can be repeated or removed without touching what the app
-//! recorded itself; `merge` puts them together.
+//! recorded itself; `merge` and `merge_trades` put them together. Trades made since come from the
+//! game's log (`trade_log.rs`).
 //!
 //! A day is a UTC day, as in AlecaFrame's file: its trades per day only add up that way.
 
@@ -76,6 +77,7 @@ impl Snapshot {
 /// An item on one side of a trade.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Traded {
+    /// Empty for a trade read from the log, which only has names.
     pub uid: String,
     pub name: String,
     pub count: i64,
@@ -97,6 +99,16 @@ pub enum TradeKind {
 }
 
 impl TradeKind {
+    /// The kind of a trade and its platinum, which only ever stands on one side.
+    pub fn of(earned: i64, paid: i64) -> (TradeKind, i64) {
+        let kind = match (earned > 0, paid > 0) {
+            (true, _) => TradeKind::Sold,
+            (false, true) => TradeKind::Bought,
+            (false, false) => TradeKind::Swapped,
+        };
+        (kind, earned.max(paid))
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             TradeKind::Sold => "sold",
@@ -196,15 +208,10 @@ fn alecaframe_trade(v: &Value) -> Option<Trade> {
     let t = time(&v["ts"])?;
     let (given, paid) = alecaframe_side(&v["tx"])?;
     let (received, earned) = alecaframe_side(&v["rx"])?;
-    // Platinum only ever stands on one side. What the sides hold decides, not the file's own
-    // number for the type.
-    let kind = match (earned > 0, paid > 0) {
-        (true, _) => TradeKind::Sold,
-        (false, true) => TradeKind::Bought,
-        (false, false) => TradeKind::Swapped,
-    };
+    // What the sides hold decides, not the file's own number for the type.
+    let (kind, platinum) = TradeKind::of(earned, paid);
     let partner = eelog::strip_glyphs(v["user"].as_str().unwrap_or_default());
-    Some(Trade { t, kind, partner, platinum: earned.max(paid), given, received })
+    Some(Trade { t, kind, partner, platinum, given, received })
 }
 
 /// Reads AlecaFrame's statistics export.
@@ -277,6 +284,38 @@ pub fn merge(own: &[Snapshot], imported: &[Snapshot], screens: &[f64]) -> Vec<Hi
         d.relics = d.relics.max(n);
     }
     days.into_iter().map(|(day, d)| HistoryDay { t: day as f64 * DAY, ..d }).collect()
+}
+
+/// The app and AlecaFrame note the same trade up to this many seconds apart.
+const SAME_TRADE: f64 = 120.0;
+
+/// Puts the trades the app recorded and the imported ones together, newest first. One in both
+/// counts once, as imported: that one knows every item's id. Two like trades with one player
+/// minutes apart are two, so each imported one stands for one of the app's at most: the nearest.
+pub fn merge_trades(own: Vec<Trade>, imported: Vec<Trade>) -> Vec<Trade> {
+    let like = |a: &Trade, b: &Trade| {
+        a.kind == b.kind && a.platinum == b.platinum && a.partner.eq_ignore_ascii_case(&b.partner)
+    };
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, a) in own.iter().enumerate() {
+        for (j, b) in imported.iter().enumerate() {
+            let apart = (a.t - b.t).abs();
+            if apart <= SAME_TRADE && like(a, b) {
+                pairs.push((apart, i, j));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut known, mut taken) = (vec![false; own.len()], vec![false; imported.len()]);
+    for (_, i, j) in pairs {
+        if !known[i] && !taken[j] {
+            (known[i], taken[j]) = (true, true);
+        }
+    }
+    let mut all = imported;
+    all.extend(own.into_iter().zip(known).filter(|(_, known)| !known).map(|(t, _)| t));
+    all.sort_by(|a, b| b.t.total_cmp(&a.t));
+    all
 }
 
 /// An item of a trade, with its picture.
@@ -443,6 +482,28 @@ pub(crate) mod tests {
         assert_eq!((days[1].platinum, days[1].endo, days[1].mastery_rank), (Some(50), Some(7), Some(9)));
         assert_eq!(days.iter().map(|d| d.relics).collect::<Vec<_>>(), [4, 2, 1], "the same relics count once");
         assert_eq!(days[2].platinum, None);
+    }
+
+    #[test]
+    fn a_trade_in_both_counts_once() {
+        let trade = |t: f64, partner: &str, platinum: i64, uid: &str| Trade {
+            t,
+            kind: TradeKind::Sold,
+            partner: partner.into(),
+            platinum,
+            given: vec![Traded { uid: uid.into(), name: "A".into(), count: 1, rank: None }],
+            received: Vec::new(),
+        };
+        let own = vec![
+            trade(1000.0, "Buyer", 10, ""),
+            trade(1070.0, "Buyer", 10, ""), // a second like it
+            trade(1005.0, "Buyer", 20, ""), // another price
+            trade(5000.0, "Buyer", 10, ""), // much later
+        ];
+        let imported = vec![trade(1071.0, "buyer", 10, "/a"), trade(10.0, "Buyer", 10, "/a")];
+        let all: Vec<_> = merge_trades(own, imported).into_iter().map(|t| (t.t, t.given[0].uid.clone())).collect();
+        let at = |t: f64, uid: &str| (t, uid.to_string());
+        assert_eq!(all, [at(5000.0, ""), at(1071.0, "/a"), at(1005.0, ""), at(1000.0, ""), at(10.0, "/a")]);
     }
 
     #[test]
