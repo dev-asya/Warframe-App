@@ -21,7 +21,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::run_return::EventLoopExtRunReturn;
 use tao::window::{Window, WindowBuilder};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
-use wry::{NewWindowResponse, WebContext, WebViewBuilder};
+use wry::{MemoryUsageLevel, NewWindowResponse, WebContext, WebViewBuilder, WebViewExtWindows};
 
 use crate::app::App;
 use crate::compositor;
@@ -57,9 +57,12 @@ pub fn process_setup() {
     }
 }
 
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(Some(0)).collect()
+}
+
 /// An error shown in a message box: started from the desktop, there is no terminal to read.
 pub fn error_box(text: &str) {
-    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (text, title) = (wide(text), wide("warframeproject"));
     // SAFETY: both strings are NUL-terminated and outlive the call.
     unsafe {
@@ -74,8 +77,7 @@ pub fn open_url(url: &str) {
     }
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let op: Vec<u16> = "open\0".encode_utf16().collect();
-    let target: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
+    let (op, target) = (wide("open"), wide(url));
     // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call; `url` has been
     // restricted to http(s) so ShellExecuteW hands it to the browser, never a local or UNC path.
     unsafe {
@@ -210,6 +212,8 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
 
     let mut tray = tray::Tray::new(Arc::clone(&state), state.settings().minimize_to_tray, true);
     let mut visible = true;
+    // Whether the page runs: not while the window is in the tray or minimized.
+    let mut awake = true;
 
     // Made on this thread, so tao's loop hands them their messages.
     let board_state = Arc::clone(&state);
@@ -278,6 +282,16 @@ pub fn run(state: Arc<App>, url: &str, _backend: Backend) -> Result<()> {
                 }
             },
             _ => {}
+        }
+        // The page is told, so that it stops working behind the game (`app.svelte.ts`).
+        if awake != (visible && !window.is_minimized()) {
+            awake = !awake;
+            let _ = webview.set_visible(awake);
+            let _ =
+                webview.set_memory_usage_level(if awake { MemoryUsageLevel::Normal } else { MemoryUsageLevel::Low });
+            if awake {
+                let _ = webview.focus();
+            }
         }
         let now = Instant::now();
         overlays.strip.expire(now);

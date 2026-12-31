@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::Value;
@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::catalog::CatalogStore;
-use super::lock;
 use super::settings::SettingsStore;
 use super::watched::Watched;
+use super::{blocking, lock};
 use crate::accounts::{self, Account, Evidence};
 use crate::bus::{Bus, Topic};
 use crate::db::Db;
@@ -332,11 +332,6 @@ fn restored(times: accounts::ProfileTimes, now: f64) -> accounts::ProfileTimes {
         paused_until: paused_until.min(now + PROFILE_PAUSE),
         unanswered: times.unanswered,
     }
-}
-
-/// Runs file work (the accounts' JSON files) on the blocking pool from async code.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("an account task failed: {e}"))
 }
 
 /// Puts mods and arcanes on the board, each with how many copies; one already there asks for the

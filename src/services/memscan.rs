@@ -9,13 +9,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::anyhow;
 use serde::Serialize;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::accounts::AccountService;
+use super::blocking;
 use super::settings::SettingsStore;
 use super::watched::Watched;
 use crate::bus::Bus;
@@ -109,12 +109,6 @@ pub struct MemscanService {
     settings: Arc<SettingsStore>,
     accounts: Arc<AccountService>,
     stop: CancellationToken,
-}
-
-/// Runs blocking work (reading another process, parsing a multi-megabyte capture, the account
-/// files) on the blocking pool.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> anyhow::Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("{e}"))
 }
 
 impl MemscanService {

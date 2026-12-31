@@ -57,11 +57,3 @@ export function rankText(a: { masteryRank: number | null; masteryRankMax: number
   if (a.masteryRankMax != null && a.masteryRankMax !== a.masteryRank) return `MR ${a.masteryRank}-${a.masteryRankMax}`;
   return a.masteryRank > 30 ? `Legendary ${a.masteryRank - 30}` : `MR ${a.masteryRank}`;
 }
-
-export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number) {
-  let t: ReturnType<typeof setTimeout> | undefined;
-  return (...a: A) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...a), ms);
-  };
-}

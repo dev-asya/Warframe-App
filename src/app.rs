@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc};
@@ -30,7 +30,6 @@ use crate::rivens::{self, Graded};
 use crate::services::accounts::{AccountRow, AccountService, Event, ShownAccount};
 use crate::services::catalog::CatalogStore;
 use crate::services::gamelog::LogService;
-use crate::services::lock;
 use crate::services::memscan::MemscanService;
 use crate::services::memscan::MemscanStatus;
 use crate::services::notifications::Notifications;
@@ -39,6 +38,7 @@ use crate::services::scans::{RewardResult, RivenResult, ScanService};
 use crate::services::settings::SettingsStore;
 use crate::services::shell::{Shell, UiEvent};
 use crate::services::world::WorldService;
+use crate::services::{blocking, lock};
 use crate::sources::Currencies;
 use crate::views::{
     Collection, Detail, DetailAnswer, MasteryProgress, PendingBuild, PinnedRow, RelicPick, TaskRef, TradeRow,
@@ -83,11 +83,6 @@ pub struct App {
     started: f64,
     /// The port the API listens on in this run (a changed setting takes effect at the next start).
     port: u16,
-}
-
-/// Runs blocking work on the blocking pool; a panic in it (a bug) becomes an error.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("{e}"))
 }
 
 impl App {

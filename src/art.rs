@@ -15,6 +15,7 @@ use anyhow::{Result, anyhow, bail};
 use image::imageops::FilterType;
 use image::{ImageFormat, Rgba32FImage};
 
+use crate::services::blocking;
 use crate::{config, gamedata, market, net};
 
 /// Textures from the game's own interface (mastery badges, faction and syndicate emblems,
@@ -104,10 +105,6 @@ pub async fn get(url: &str, size: u32) -> Result<Art> {
         }
     }
     old.ok_or_else(|| anyhow!("no art at {url}"))
-}
-
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("{e}"))
 }
 
 async fn download(url: &str) -> Result<Vec<u8>> {

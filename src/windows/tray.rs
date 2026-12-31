@@ -23,6 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_USER, WNDCLASSW,
 };
 
+use super::wide;
 use crate::app::App;
 use crate::tray_icon;
 
@@ -104,10 +105,6 @@ impl Drop for Tray {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
 }
 
 unsafe fn create_icon() -> HICON {

@@ -93,6 +93,11 @@
 
 ### Changed
 
+- **Lighter.** The game data takes less memory to load, and on Linux what loading took is handed
+  back afterwards. The Inventory, Prime sets, Relics and Market pages show prices that are still
+  coming in every three seconds instead of reloading for each one. With the window in the tray or
+  minimized the page stops working until it is shown again; the overlays and the inventory scan
+  carry on.
 - **A new look for the window and the overlays.** Dark blue instead of grey, ivory for what is
   chosen and gold for what is worth doing now, in a new typeface, Mona Sans. The search, what the
   engine is doing and the account moved to a bar at the top; the sidebar groups its pages and

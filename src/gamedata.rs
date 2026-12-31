@@ -16,6 +16,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::services::blocking;
 use crate::{config, net, now};
 
 const BASE_URL: &str = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json/";
@@ -315,7 +316,23 @@ pub async fn load(force: bool) -> Result<Catalog> {
             prepare_from_sources(force).await?
         }
     };
-    blocking(move || build_prepared(&prepared)).await
+    blocking(move || {
+        let catalog = build_prepared(&prepared);
+        drop(prepared);
+        release_memory();
+        catalog
+    })
+    .await
+}
+
+/// Hands freed memory back to the system: glibc keeps the hundreds of MB the sources took for
+/// the life of the process. Windows' heap returns freed blocks by itself.
+fn release_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim has no preconditions and may be called from any thread.
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 /// Downloads every source and prepares the data from them (what `build-catalog` publishes).
@@ -332,6 +349,7 @@ pub struct Prepared {
     /// When it was prepared, epoch seconds.
     pub built: f64,
     /// WFCD's files by name, "Mods", and the merged "ExportRecipes".
+    #[serde(deserialize_with = "crate::bundle::files")]
     pub files: IndexMap<String, Value>,
     /// The drop tables an item can drop from (`DROP_TABLES` after "relics"), by name.
     pub drops: IndexMap<String, Value>,
@@ -709,11 +727,6 @@ impl Fetch for Network {
     ) -> BoxFuture<'a, Result<net::Response>> {
         Box::pin(net::get(url, headers, timeout))
     }
-}
-
-/// Runs file and parsing work on the blocking pool.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow!("a game data task failed: {e}"))
 }
 
 /// Cap for decompressed LZMA export index output (the real index is a few kilobytes).

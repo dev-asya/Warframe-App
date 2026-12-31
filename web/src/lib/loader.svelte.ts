@@ -13,6 +13,9 @@ export type Loaded<T> = {
   refresh(): Promise<void>;
 };
 
+/** A page is reloaded for new prices at most this often (ms). */
+const PRICES_EVERY = 3000;
+
 export function loader<T>(fetch: string | ((signal: AbortSignal) => Promise<T>), topics: Topic[] = []): Loaded<T> {
   const get = typeof fetch === "string" ? (signal: AbortSignal) => api<T>(fetch, undefined, signal) : fetch;
   const s = $state<{ data: T | null; error: string | null; downloading: string | true | null }>({
@@ -23,6 +26,7 @@ export function loader<T>(fetch: string | ((signal: AbortSignal) => Promise<T>),
   let ctl: AbortController | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let later: ReturnType<typeof setTimeout> | undefined;
+  let pricing: ReturnType<typeof setTimeout> | undefined;
   // Once the page is gone nothing of it runs again: not a late topic, not a retry.
   let alive = true;
 
@@ -31,6 +35,8 @@ export function loader<T>(fetch: string | ((signal: AbortSignal) => Promise<T>),
     ctl?.abort();
     clearTimeout(retry);
     clearTimeout(later);
+    clearTimeout(pricing);
+    pricing = undefined;
     const mine = (ctl = new AbortController());
     try {
       const d = await get(mine.signal);
@@ -48,6 +54,15 @@ export function loader<T>(fetch: string | ((signal: AbortSignal) => Promise<T>),
       s.error = (e as Error).message;
     }
   }
+  // Prices arrive one by one, for minutes: the first shows at once, the rest every few seconds.
+  let priced = 0;
+  function onPrice() {
+    if (pricing) return;
+    pricing = setTimeout(() => {
+      priced = Date.now();
+      run();
+    }, Math.max(300, priced + PRICES_EVERY - Date.now()));
+  }
   /** A burst of topics is one reload. What was asked before the change can only be older. */
   function soon() {
     ctl?.abort();
@@ -59,7 +74,8 @@ export function loader<T>(fetch: string | ((signal: AbortSignal) => Promise<T>),
   $effect(() => {
     alive = true;
     run();
-    const off = on([...topics, "resync"], soon);
+    const off = on([...topics.filter((t) => t !== "prices"), "resync"], soon);
+    const offPrices = topics.includes("prices") ? on("prices", onPrice) : () => {};
     // Another account: what the page shows is not its, so it goes at once, and nothing of the
     // last account's request may land.
     const offAccount = on("account", () => {
@@ -71,10 +87,13 @@ export function loader<T>(fetch: string | ((signal: AbortSignal) => Promise<T>),
     return () => {
       alive = false;
       off();
+      offPrices();
       offAccount();
       ctl?.abort();
       clearTimeout(retry);
       clearTimeout(later);
+      clearTimeout(pricing);
+      pricing = undefined;
     };
   });
 
@@ -86,10 +105,10 @@ export function loader<T>(fetch: string | ((signal: AbortSignal) => Promise<T>),
   };
 }
 
-/** Runs `fn` every `ms` while the component lives. */
+/** Runs `fn` every `ms` while the component lives and the window shows. */
 export function every(fn: () => void, ms: number) {
   $effect(() => {
-    const id = setInterval(fn, ms);
+    const id = setInterval(() => document.hidden || fn(), ms);
     return () => clearInterval(id);
   });
 }

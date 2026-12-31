@@ -617,7 +617,6 @@ input[type=checkbox]:not(.switch input):checked {
 .ci { width: 22px; height: 22px; flex: none; object-fit: contain; }
 .gi { flex: none; object-fit: contain; }
 .portrait { width: 56px; height: 56px; border-radius: var(--r-tile); object-fit: cover; background: var(--raise); }
-.portrait.mini { width: 28px; height: 28px; border-radius: var(--r-control); }
 .emblem { width: 48px; height: 48px; flex: none; display: grid; place-items: center; }
 .emblem.sm { width: 30px; height: 30px; }
 .ftag { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; }
@@ -1280,17 +1279,6 @@ pre.lines {
   overflow-wrap: anywhere;
 }
 pre.lines:empty { display: none; }
-.memscan-box {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  margin-top: 8px;
-  border-radius: var(--r-control);
-  background: var(--raise);
-  color: var(--text-2);
-}
-.memscan-box .dot { margin-top: 7px; }
 .acct-list { display: grid; gap: 8px; }
 .acct-row { padding: 12px 14px; border-radius: var(--r-tile); background: var(--raise); }
 .acct-row.on { box-shadow: inset 0 0 0 1.5px var(--line-2); }

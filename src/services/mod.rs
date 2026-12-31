@@ -26,6 +26,12 @@ pub mod world;
 
 use std::sync::{Mutex, MutexGuard};
 
+/// Runs blocking work (files, parsing, reading another process) on the blocking pool; a panic in
+/// it (a bug) becomes an error.
+pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> anyhow::Result<T> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| anyhow::anyhow!("a background task failed: {e}"))
+}
+
 /// Locks a mutex, carrying on with the data when a panicking thread poisoned it: every value
 /// guarded this way stays consistent between statements, and one bug must not take the engine
 /// down with it.
