@@ -326,7 +326,7 @@ pub async fn load(force: bool) -> Result<Catalog> {
 }
 
 /// Hands freed memory back to the system: glibc keeps the hundreds of MB the sources took for
-/// the life of the process. Windows' heap returns freed blocks by itself.
+/// the life of the process. Only done on Linux; not measured on Windows.
 fn release_memory() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: malloc_trim has no preconditions and may be called from any thread.
